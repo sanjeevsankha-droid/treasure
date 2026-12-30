@@ -52,6 +52,7 @@ footer{left:auto;right:8px;bottom:62px;display:grid;grid-template-columns:repeat
 footer button{padding:8px 2px;font-size:12px;opacity:.92}
 #msg{position:fixed;left:50%;transform:translateX(-50%);top:104px;width:max-content;max-width:88%;padding:4px 12px;border-radius:20px;background:rgba(39,16,26,.75);font-size:13px;text-align:center}
 #stick{left:12px;bottom:34px;z-index:3}
+#map .maplibregl-marker.sign{font-size:12px}
 #radar{top:140px;width:96px;height:96px}#music{top:140px!important;padding:6px 10px;font-size:12px}
 #shop{inset:auto 8px 8px 8px;max-height:46%;z-index:5;font-size:13px}#shop label{margin:2px 0}
 #haze{opacity:.35}#dof{display:none}#fog{opacity:.4}
@@ -249,7 +250,7 @@ function parked(){
 function ride(){
   if(level||save.life<=0) return;
   if(car){ car.at=me; car.open=true; car.marker.setLngLat(me).addTo(map); cars.push(car); car=null; $('msg').textContent='You got out.'; dress(); return; }
-  const t=cars.find(c=>dist(me,c.at)<12);
+  const t=cars.slice().sort((a,b)=>(b.open-a.open)||dist(me,a.at)-dist(me,b.at)).find(c=>dist(me,c.at)<30);
   if(!t){ $('msg').textContent='No vehicle close enough.'; return; }
   if(!t.open){ $('msg').textContent='It is locked and has no keys.'; return; }
   car=t; car.marker.remove(); cars.splice(cars.indexOf(t),1); dress(); sound(70,.9,.3,0,'sawtooth',180);
@@ -270,7 +271,8 @@ function drop(){
 const carrying=()=>$('throw').textContent=`Throw (${bag.length})`;
 function pick(){
   if(save.life<=0||level||car) return;
-  const t=litter.find(i=>dist(me,i.at)<8);
+  doing('pick');
+  const t=litter.slice().sort((a,b)=>dist(me,a.at)-dist(me,b.at)).find(i=>dist(me,i.at)<15);
   if(!t){ $('msg').textContent='Walk closer to an item.'; return; }
   if(t.type!=='trash' && bag.length>=5){ $('msg').textContent='Your hands are full.'; return; }
   t.marker.remove(); litter.splice(litter.indexOf(t),1,drop()); sound(500,.1,.2,0,'triangle',800);
@@ -281,7 +283,7 @@ function toss(){
   if(inside>=0) return;
   if(save.life<=0||level||car) return;
   if(!bag.length){ $('msg').textContent='Pick up a stick or stone first.'; return; }
-  const type=bag.pop(); carrying(); sound(700,.2,.15,0,'sine',250);
+  doing('throw'); const type=bag.pop(); carrying(); sound(700,.2,.15,0,'sine',250);
   const a=heading*Math.PI/180, from=me;
   const target=npcs.filter(n=>dist(me,n.at)<35).sort((x,y)=>dist(me,x.at)-dist(me,y.at))[0];
   const end=target?target.at:[from[0]+20*Math.sin(a)/MX, from[1]+20*Math.cos(a)/MY];
@@ -417,7 +419,7 @@ function render3d(now){
     const at=[85.281+Math.max(0,head-(going?1:-1)*i*15)/MX, 27.695];
     box(at,Math.PI/2,0,0,9.6,3.8,3.6,13,i?'#d7dbe0':'#c0392b'); box(at,Math.PI/2,0,0,11.2,1.3,3.7,11,'#274b66');
   }
-  people.forEach((p,id)=>{ p.g.visible=p.used && !(view===1&&id===0); p.used=false; }); map.triggerRepaint();
+  people.forEach((p,id)=>{ p.g.visible=p.used && !(id===0&&(view===1||(car&&['🚗','🚚','🚌','🛺'].includes(car.icon)))); p.used=false; }); map.triggerRepaint();
   map.getSource('actors').setData({type:'FeatureCollection',features:out});
 }
 
@@ -438,7 +440,7 @@ function placeSigns(){
     if((Math.round(p[0]*1e5)+Math.round(p[1]*1e5))%9===0 && dist(me,p)<150) sign(key,p,22);
   }
   for(const name of Object.keys(save.owned)){ const [,x,y]=AREAS.find(a=>a[0]===name); sign(name,[x,y],50); }
-  for(const [name,x,y] of PLACES) if(dist(me,[x,y])<350) sign('place '+name,[x,y],60,name);
+  for(const [name,x,y] of PLACES) if(dist(me,[x,y])<900) sign('place '+name,[x,y],60,name);
   signs.forEach((m,k)=>{ if(!m.used){ m.remove(); signs.delete(k); } });
 }
 
@@ -511,6 +513,8 @@ function navigate(now){
   cars.forEach(v=>dot(v.at,'#4aa8ff'));
   npcs.forEach(n=>{ if(n.angry) dot(n.at,'#ff3b30'); });
   items.forEach(t=>dot(t.at,'#ffd23f'));
+  c.fillStyle='#fff'; c.font='bold 17px system-ui'; c.textAlign='center';
+  for(const [n,px,py] of PLACES){ const [u,v]=xy([px,py]); if(Math.hypot(u-130,v-130)<105) c.fillText(n,u,v); }
   if(goalOn) dot(to,'#c94bff',10);
   c.fillStyle='#fff'; c.beginPath(); c.moveTo(130,116); c.lineTo(140,142); c.lineTo(130,136); c.lineTo(120,142); c.fill();
   c.font='bold 22px system-ui'; c.textAlign='center'; c.fillText(Math.round(dist(me,to))+' m',130,232);
@@ -664,6 +668,13 @@ function human(at,dir,look,age,moving,base,id=0){
     p.arms[i][0].rotation.x=-sw*side*.9; p.arms[i][1].rotation.x=.12+move*.25+run*1.1+breathe*.04;
     p.arms[i][0].rotation.y=-side*(.07+breathe*.015);
   });
+  const k=act&&id===0?(now-act.t)/450:2;
+  if(k<1){
+    const swing=Math.sin(k*Math.PI);
+    if(act.type==='hit'){ p.arms[1][0].rotation.x=swing*1.7; p.arms[1][1].rotation.x=.2; }
+    if(act.type==='throw'){ p.arms[1][0].rotation.x=2.8-k*2.4; p.arms[1][1].rotation.x=.3; }
+    if(act.type==='pick'){ p.g.children[0].rotation.x=-swing*1.1; p.arms[0][0].rotation.x=p.arms[1][0].rotation.x=swing*1.2; }
+  }
 }
 const peopleLayer={id:'people',type:'custom',renderingMode:'3d',
   onAdd(m,gl){
@@ -762,7 +773,7 @@ $('view').onclick=()=>{ view=view===3?1:3; $('view').textContent=view===3?'1st p
 const GOODS=['Rice sacks','Vegetables','Bricks','Parcels','School books','Furniture','Medicine','Passengers'];
 const RIDES=[['🚚','Truck'],['🚌','Bus'],['🚗','Car'],['🛺','Auto rickshaw'],['🏍️','Bike']];
 let job=null;
-const PLACES=[['Thamel',85.3105,27.7154],['Asan',85.3122,27.7075],['Indra Chowk',85.3096,27.7055],['New Road',85.3120,27.7035],['Ratna Park',85.3152,27.7060],['Tundikhel',85.3162,27.7015],['Putalisadak',85.3222,27.7058],['Bagbazar',85.3188,27.7062],['Maitighar',85.3222,27.6943],['Tripureshwor',85.3142,27.6940],['Kalimati',85.2990,27.6985],['Kalanki',85.2810,27.6935],['Swayambhunath',85.2904,27.7149],['Sorhakhutte',85.3085,27.7198],['Balaju',85.3035,27.7272],['Gongabu Bus Park',85.3148,27.7348],['Lazimpat',85.3200,27.7220],['Narayanhiti Museum',85.3182,27.7150],['Dillibazar',85.3272,27.7052],['Gaushala',85.3440,27.7072],['Pashupatinath',85.3486,27.7104],['Chabahil',85.3460,27.7170],['New Baneshwor',85.3420,27.6915],['Tinkune',85.3480,27.6860],['Koteshwor',85.3492,27.6780],['Pulchowk',85.3170,27.6780],['Jawalakhel',85.3140,27.6730],['Patan Durbar Square',85.3253,27.6727]];
+const PLACES=[['Dharahara',85.3122,27.6999],['Thamel',85.3105,27.7154],['Asan',85.3122,27.7075],['Indra Chowk',85.3096,27.7055],['New Road',85.3120,27.7035],['Ratna Park',85.3152,27.7060],['Tundikhel',85.3162,27.7015],['Putalisadak',85.3222,27.7058],['Bagbazar',85.3188,27.7062],['Maitighar',85.3222,27.6943],['Tripureshwor',85.3142,27.6940],['Kalimati',85.2990,27.6985],['Kalanki',85.2810,27.6935],['Swayambhunath',85.2904,27.7149],['Sorhakhutte',85.3085,27.7198],['Balaju',85.3035,27.7272],['Gongabu Bus Park',85.3148,27.7348],['Lazimpat',85.3200,27.7220],['Narayanhiti Museum',85.3182,27.7150],['Dillibazar',85.3272,27.7052],['Gaushala',85.3440,27.7072],['Pashupatinath',85.3486,27.7104],['Chabahil',85.3460,27.7170],['New Baneshwor',85.3420,27.6915],['Tinkune',85.3480,27.6860],['Koteshwor',85.3492,27.6780],['Pulchowk',85.3170,27.6780],['Jawalakhel',85.3140,27.6730],['Patan Durbar Square',85.3253,27.6727]];
 const spots=()=>PLACES.map(([name,x,y])=>({name,at:[x,y]}));
 function offer(){
   const any=list=>list[Math.floor(Math.random()*list.length)], places=spots();
@@ -773,8 +784,10 @@ function offer(){
 function board(){
   const box=$('shop'); box.dataset.look='';
   box.innerHTML=`<b>Delivery missions</b> · Points ${save.points||0} · Done ${save.done||0}`;
-  for(let i=0;i<6;i++){
-    const m=offer(), b=document.createElement('button'); b.style.display='block'; b.style.margin='6px 0'; b.style.width='100%';
+  const at=n=>spots().find(p=>p.name===n);
+  const first={from:at('Dharahara'),to:at('Kalanki'),icon:'🚚',ride:'Truck',goods:'Rice sacks',points:400,first:true};
+  for(let i=0;i<(save.done?6:1);i++){
+    const m=save.done?offer():first, b=document.createElement('button'); b.style.display='block'; b.style.margin='6px 0'; b.style.width='100%';
     b.textContent=`${m.icon} ${m.goods}: ${m.from.name} → ${m.to.name} (+${m.points})`;
     b.onclick=()=>accept(m); box.append(b);
   }
@@ -786,7 +799,8 @@ function board(){
 function accept(m){
   if(inside>=0) enter();
   if(car){ car.marker.remove(); car=null; }
-  level=0; job={...m,loaded:false};
+  level=0; job={...m,loaded:false}; npcs.forEach(n=>n.angry=0); save.life=100;
+  if(m.first){ me=[m.from.at[0]+20/MX, m.from.at[1]-10/MY]; heading=270; walls=[]; wallsAt=0; }
   car={icon:m.icon,open:true,at:me,marker:new maplibregl.Marker({element:document.createElement('div')}).setLngLat(me)};
   goalOn=true; routeAt=0; drawn=''; dress(); $('shop').hidden=true;
   $('msg').textContent=`Drive your ${m.ride} to ${m.from.name} to load ${m.goods.toLowerCase()}.`;
@@ -794,7 +808,7 @@ function accept(m){
 function mission(){
   if(!job || !car || car.icon!==job.icon) return;
   const stop=job.loaded?job.to:job.from;
-  if(dist(me,stop.at)>25) return;
+  if(dist(me,stop.at)>35) return;
   routeAt=0; [520,780,1040].forEach((f,i)=>sound(f,.4,.2,i*.1));
   if(!job.loaded){ job.loaded=true; $('msg').textContent=`Loaded! Now deliver to ${job.to.name}.`; return; }
   save.points=(save.points||0)+job.points; save.done=(save.done||0)+1; save.coins+=job.points; persist(); hud();
@@ -816,6 +830,39 @@ function seeThrough(){
 
 let overture=false;
 
+let act=null, walls=[], wallsAt=0;
+const doing=type=>act={type,t:performance.now()};
+function loadWalls(){
+  const src=overture?['b','building']:['k','buildings'];
+  const found=map.getSource(src[0])?map.querySourceFeatures(src[0],{sourceLayer:src[1]}):[];
+  const solid=landmarks().features.filter(f=>f.properties.b<3&&f.properties.h>1.5&&f.properties.h-f.properties.b>.5);
+  walls=[];
+  for(const f of [...found,...solid]){
+    const g=f.geometry, polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+    for(const [ring] of polys){
+      const xs=ring.map(p=>p[0]), ys=ring.map(p=>p[1]), box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
+      if(dist(me,[(box[0]+box[2])/2,(box[1]+box[3])/2])<250) walls.push({ring,box});
+    }
+  }
+}
+function blocked([x,y]){
+  return walls.some(({ring,box})=>{
+    if(x<box[0]||x>box[2]||y<box[1]||y>box[3]) return false;
+    let odd=false;
+    for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+      const [ax,ay]=ring[i], [bx,by]=ring[j];
+      if((ay>y)!==(by>y) && x<(bx-ax)*(y-ay)/(by-ay)+ax) odd=!odd;
+    }
+    return odd;
+  });
+}
+// stop at walls and slide along them; someone already inside a wall can still walk out
+function solidMove(from,to){
+  if(inside>=0||level||blocked(from)) return to;
+  for(const next of [to,[to[0],from[1]],[from[0],to[1]]]) if(!blocked(next)) return next;
+  return from;
+}
+
 function person(){
   const a=Math.random()*2*Math.PI, d=15+Math.random()*70;
   const at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
@@ -829,7 +876,8 @@ function hurt(n){
 function hit(){
   if(inside>=0) return;
   if(save.life<=0||level||car) return;
-  const t=npcs.find(n=>dist(me,n.at)<7);
+  doing('hit'); sound(300,.08,.15,0,'triangle',120);
+  const t=npcs.find(n=>dist(me,n.at)<14);
   if(!t){ $('msg').textContent='Nobody is close enough.'; return; }
   sound(200,.15,.4,0,'square',70);
   npcs.forEach(n=>{ if(n===t||dist(t.at,n.at)<40){ n.angry=10; n.wait=.8; n.el.classList.add('angry'); } });
@@ -891,11 +939,13 @@ function loop(now){
   if(paused||level) vel=0;
   if(Math.abs(vel)>.02 && !paused && !level){
     const a=heading*Math.PI/180, m=vel*(car?{'🚗':28,'🏍️':30,'🚚':20,'🛺':16,'🚌':18,'🚲':14}[car.icon]:save.age<50?13:save.age<65?10:7)*dt;
-    me=[Math.min(BOX[2],Math.max(BOX[0],me[0]+m*Math.sin(a)/MX)), Math.min(BOX[3],Math.max(BOX[1],me[1]+m*Math.cos(a)/MY))];
+    const next=[Math.min(BOX[2],Math.max(BOX[0],me[0]+m*Math.sin(a)/MX)), Math.min(BOX[3],Math.max(BOX[1],me[1]+m*Math.cos(a)/MY))];
+    me=solidMove(me,next);
     if(now>stepAt){ car?sound(90,.25,.12,0,'sawtooth',110):footstep(); stepAt=now+(car?220:300); }
     if(now>saveAt){ persist(); saveAt=now+3000; }
   }
   if(inside>=0){ const [,x,y]=LAND[inside]; me=[Math.min(x+12/MX,Math.max(x-12/MX,me[0])), Math.min(y+9/MY,Math.max(y-16/MY,me[1]))]; }
+  if(now>wallsAt){ wallsAt=now+1000; loadWalls(); }
   walker.classList.toggle('walking',moving);
   marker.setLngLat(me); follow();
   for(const part of [collect,()=>render3d(now),()=>navigate(now),mission,seeThrough]){
@@ -925,7 +975,10 @@ function boot(style){
     map.addSource('actors',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'actors',type:'fill-extrusion',source:'actors',paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','h']}});
     map.moveLayer('people');
-    buildings(); npcs=Array.from({length:10},person); cars=Array.from({length:9},parked); dress(); litter=Array.from({length:14},drop); carrying(); items=Array.from({length:12},spawn); hud();
+    buildings(); npcs=Array.from({length:10},person); cars=Array.from({length:9},parked); cars[0].open=true; cars[0].at=[me[0]+9/MX,me[1]]; cars[0].marker.setLngLat(cars[0].at); dress(); litter=Array.from({length:14},drop); carrying();
+    // a stick, a stone and a person right beside the start, so every action can be tried at once
+    [['stick',-4,3],['stone',4,4]].forEach(([type,x,y],i)=>{ litter[i].marker.remove(); const at=[me[0]+x/MX,me[1]+y/MY]; litter[i]={at,type,marker:new maplibregl.Marker({element:thing(type)}).setLngLat(at).addTo(map)}; });
+    npcs[0].at=[me[0]-6/MX,me[1]+6/MY]; items=Array.from({length:12},spawn); hud();
     $('msg').textContent='Joystick or arrow keys to explore.';
     if(MISSIONS){
       document.querySelector('header b').textContent='Sankha City Delivery';
