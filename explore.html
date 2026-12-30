@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sankha City</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+html,body{height:100%;margin:0;overflow:hidden;background:#27101a;color:#fff3df;font:16px/1.4 system-ui,sans-serif}
+#map,.fx{position:absolute;inset:0}
+#map{filter:saturate(1.15) contrast(1.06) sepia(.12)}
+.fx{pointer-events:none}
+#haze{background:linear-gradient(#f6b98a 0,rgba(246,185,138,.65) 14%,transparent 38%)}
+#sun{background:radial-gradient(circle at 80% 8%,rgba(255,225,150,.75),transparent 45%);mix-blend-mode:screen;animation:breathe 7s ease-in-out infinite alternate}
+#edge{background:radial-gradient(ellipse at 50% 55%,transparent 50%,rgba(35,10,30,.55))}
+@keyframes breathe{to{opacity:.6}}
+header,footer{position:absolute;left:10px;right:10px;z-index:2;padding:10px 14px;border-radius:14px;background:rgba(39,16,26,.78);backdrop-filter:blur(8px)}
+header{top:10px}footer{bottom:28px;display:flex;gap:10px;align-items:center}
+#msg{flex:1;font-weight:700}
+button{font:inherit;font-weight:700;padding:10px 14px;border:0;border-radius:8px;background:#e8a53a;color:#27101a}
+.walker{width:44px;height:64px;filter:drop-shadow(0 6px 3px rgba(0,0,0,.45))}
+.walker .l,.walker .r{transform-box:fill-box;transform-origin:50% 0}
+.walking .l{animation:step .5s ease-in-out infinite alternate}
+.walking .r{animation:step .5s ease-in-out infinite alternate-reverse}
+.walking svg{animation:bob .25s ease-in-out infinite alternate}
+@keyframes step{from{transform:rotate(22deg)}to{transform:rotate(-22deg)}}
+@keyframes bob{to{transform:translateY(-3px)}}
+.chest{width:52px;height:46px}
+.chest svg{animation:drop .8s cubic-bezier(.2,1.5,.4,1)}
+.chest::before{content:"";position:absolute;left:12px;bottom:22px;width:28px;height:110px;background:linear-gradient(transparent,rgba(255,214,90,.9));filter:blur(5px);animation:breathe 1.2s infinite alternate}
+.chest svg{position:relative}
+@keyframes drop{from{transform:translateY(-90px) scale(.5);opacity:0}}
+#stick{position:absolute;left:18px;bottom:110px;width:110px;height:110px;border-radius:50%;background:rgba(39,16,26,.5);border:2px solid #e8a53a;z-index:2;touch-action:none}
+#knob{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:#e8a53a;pointer-events:none}
+#shop{position:absolute;inset:90px 14px 100px;z-index:3;overflow:auto;padding:12px;border-radius:14px;background:rgba(39,16,26,.95)}
+#shop div{margin:10px 0}#shop button{margin:4px 4px 0 0}button:disabled{opacity:.4}
+#bar{height:10px;margin-top:6px;border-radius:5px;background:#000a;overflow:hidden}#life{height:100%;width:100%;background:#4ccf6a;transition:width .3s}
+footer{flex-wrap:wrap}#msg{flex-basis:100%}.npc.angry{filter:drop-shadow(0 0 7px #ff3b30)}
+#face{float:right;width:56px;height:56px}#shop input[type=range]{width:100%}
+.car{font-size:34px;line-height:36px}footer button{padding:8px 10px}
+.item{font-size:22px;filter:drop-shadow(0 2px 2px #0008)}.npc.reel svg{rotate:25deg;filter:brightness(2)}
+#map .maplibregl-marker{display:none}
+#map .maplibregl-marker.sign{display:block;pointer-events:none;background:#ffd23f;color:#27101a;font:900 11px/1 system-ui;letter-spacing:1px;padding:3px 5px;border:2px solid #27101a;border-radius:3px}
+#radar{position:absolute;right:10px;top:135px;z-index:2;width:130px;height:130px;border-radius:50%;border:3px solid #000c;background:#1d2a24}
+</style>
+</head>
+<body>
+<div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="edge" class="fx"></div>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
+<canvas id="radar" width="260" height="260"></canvas>
+<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="music">Music on</button><button id="nav">Route</button><button id="land">Land</button></footer>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<script>
+const $=id=>document.getElementById(id), START=[85.3076,27.7044], COUNT=5, MX=98600, MY=111320;
+const dist=(a,b)=>Math.hypot((a[0]-b[0])*MX,(a[1]-b[1])*MY);
+const protocol=new pmtiles.Protocol();
+maplibregl.addProtocol('pmtiles',protocol.tile);
+
+const fill=(id,layer,color)=>({id,type:'fill',source:'k','source-layer':layer,paint:{'fill-color':color}});
+const road=(id,kinds,color,w)=>({id,type:'line',source:'k','source-layer':'roads',filter:['in',['get','kind'],['literal',kinds]],
+  layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':['interpolate',['exponential',2],['zoom'],15,w/4,19,w*4]}});
+const vector={version:8,sources:{k:{type:'vector',url:'pmtiles://k.pmtiles',attribution:'© OpenStreetMap, Protomaps'}},layers:[
+  {id:'bg',type:'background',paint:{'background-color':'#cdb08a'}},
+  fill('earth','earth','#cdb08a'),
+  fill('land','landuse',['match',['get','kind'],['park','grass','forest','wood','garden','pitch'],'#7f9653','#c6a983']),
+  fill('water','water','#3f8892'),
+  road('path',['path'],'#e9d3ac',2),
+  road('minor',['minor_road'],'#f3e3c3',5),
+  road('major',['highway','major_road','medium_road'],'#e7b466',8),
+  {id:'houses',type:'fill-extrusion',source:'k','source-layer':'buildings',paint:{
+    'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','height'],6],3,'#b9674a',12,'#a4533f',30,'#e0c29a'],
+    'fill-extrusion-height':['coalesce',['get','height'],6],'fill-extrusion-opacity':.88}}
+]};
+const online={version:8,sources:{o:{type:'raster',tiles:['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],tileSize:256,maxzoom:19,attribution:'© OpenStreetMap contributors'}},layers:[{id:'o',type:'raster',source:'o'}]};
+
+const WALKER='<svg width="44" height="64" viewBox="0 0 44 64"><rect class="l" x="13" y="40" width="8" height="22" rx="4" fill="#2d2a45"/><rect class="r" x="23" y="40" width="8" height="22" rx="4" fill="#2d2a45"/><rect x="10" y="18" width="24" height="27" rx="10" fill="#c22f45"/><rect x="14" y="22" width="16" height="18" rx="5" fill="#e8a53a"/><circle cx="22" cy="11" r="10" fill="#2a1a14"/></svg>';
+const CHEST='<svg width="52" height="46" viewBox="0 0 52 46"><path d="M5 20Q5 4 26 4T47 20Z" fill="#8a4a24"/><rect x="5" y="20" width="42" height="22" rx="3" fill="#6e3519"/><path d="M5 20h42v5H5zM22 18h8v13h-8z" fill="#ffd25a"/></svg>';
+const BOX=[85.27,27.66,85.36,27.74], demo=location.search.includes('demo');
+const AREAS=[['Thamel',85.3105,27.7154,9000],['Lazimpat',85.3200,27.7220,8000],['New Baneshwor',85.3420,27.6915,7000],['Jawalakhel',85.3140,27.6730,6000],['Chabahil',85.3460,27.7170,5000],['Kalanki',85.2810,27.6935,4000]];
+const KINDS={House:[0,7],Shop:[1500,11],Tower:[3000,26]};
+let map, me=START, items=[], heading=0, save={total:0,coins:0,owned:{},me:START};
+try{ save=JSON.parse(localStorage.getItem('hunt'))||save; }catch(e){}
+if(demo) save={total:100,coins:20000,owned:{},me:START};
+me=save.me;
+function persist(){ if(demo) return; save.me=me; try{ localStorage.setItem('hunt',JSON.stringify(save)); }catch(e){} }
+
+const walker=document.createElement('div');
+walker.className='walker';
+walker.innerHTML=WALKER;
+
+let ac;
+function sound(freq,dur,vol,delay=0,type='sine',to=freq){
+  if(!ac) return;
+  const o=ac.createOscillator(), g=ac.createGain(), t=ac.currentTime+delay;
+  o.type=type; o.frequency.setValueAtTime(freq,t); o.frequency.exponentialRampToValueAtTime(to,t+dur);
+  g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(.001,t+dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t+dur);
+}
+function footstep(){
+  if(!ac) return;
+  const b=ac.createBuffer(1,ac.sampleRate*.09,ac.sampleRate), d=b.getChannelData(0);
+  for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);
+  const n=ac.createBufferSource(), f=ac.createBiquadFilter(), g=ac.createGain();
+  n.buffer=b; f.type='lowpass'; f.frequency.value=700; g.gain.value=.35;
+  n.connect(f).connect(g).connect(ac.destination); n.start();
+}
+addEventListener('pointerdown',()=>{ ac??=new AudioContext(); ac.resume(); });
+addEventListener('keydown',()=>{ ac??=new AudioContext(); ac.resume(); });
+setInterval(()=>{ if(Math.random()<.5) for(let i=0;i<3;i++) sound(2600,.09,.03,i*.13,'sine',3700); },5000);
+
+function hud(){
+  $('score').textContent=`Treasures ${save.total} · Coins ${save.coins} · Next permit in ${100-save.total%100}`;
+}
+const permits=()=>Math.floor(save.total/100)-Object.keys(save.owned).length;
+const price=base=>Math.round(base*(1+.2*Object.keys(save.owned).length));
+
+function spawn(){
+  const a=Math.random()*2*Math.PI, d=40+Math.random()*260;
+  const at=[Math.min(BOX[2],Math.max(BOX[0],me[0]+d*Math.cos(a)/MX)), Math.min(BOX[3],Math.max(BOX[1],me[1]+d*Math.sin(a)/MY))];
+  const el=document.createElement('div'); el.className='chest'; el.innerHTML=CHEST;
+  return {at,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
+}
+function collect(){
+  items=items.map(t=>{
+    const d=dist(me,t.at);
+    if(d>15 && d<600) return t;
+    t.marker.remove();
+    if(d<=15){
+      save.total++; save.coins+=100; persist(); hud();
+      [660,880,1320].forEach((f,i)=>sound(f,.5,.2,i*.12));
+      navigator.vibrate?.(200);
+      $('msg').textContent=save.total%100?'+100 coins':'Building permit earned! Tap Land.';
+    }
+    return spawn();
+  });
+}
+
+function buildings(){
+  const features=Object.entries(save.owned).map(([name,kind])=>{
+    const [,x,y]=AREAS.find(a=>a[0]===name), w=12/MX, h=12/MY;
+    return {type:'Feature',properties:{h:KINDS[kind][1]},geometry:{type:'Polygon',coordinates:[[[x-w,y-h],[x+w,y-h],[x+w,y+h],[x-w,y+h],[x-w,y-h]]]}};
+  });
+  map.getSource('mine').setData({type:'FeatureCollection',features});
+}
+
+function shop(){
+  const box=$('shop');
+  box.innerHTML=`<b>Land rates</b> · permits: ${permits()}<br><small>Game coins only. Rates rise 20% with each plot you own.</small>`;
+  const add=(parent,label,fn,off)=>{ const b=document.createElement('button'); b.textContent=label; b.onclick=fn; b.disabled=off; parent.append(b); };
+  for(const [name,x,y,base] of AREAS){
+    const row=document.createElement('div'), mine=save.owned[name];
+    row.textContent=mine?`${name}: your ${mine.toLowerCase()} `:`${name}: ${price(base)} coins `;
+    if(mine) add(row,'Visit',()=>{ me=[x,y-40/MY]; heading=0; box.hidden=true; persist(); });
+    else for(const [kind,[extra]] of Object.entries(KINDS)){
+      const cost=price(base)+extra;
+      add(row,`${kind} ${cost}`,()=>{
+        save.coins-=cost; save.owned[name]=kind; persist(); hud(); buildings(); shop();
+        [330,440,550].forEach((f,i)=>sound(f,.4,.2,i*.1,'triangle'));
+      },permits()<1||save.coins<cost);
+    }
+    box.append(row);
+  }
+  add(box,'Close',()=>{ box.hidden=true; });
+}
+
+const keys={}, joy={x:0,y:0};
+onkeydown=e=>{ keys[e.key]=1; if(e.key==='e'&&!e.repeat) pick(); if(e.key==='f'&&!e.repeat) toss(); if(e.key===' '&&!e.repeat){ e.preventDefault(); hit(); } if(e.key.startsWith('Arrow')) e.preventDefault(); };
+onkeyup=e=>{ keys[e.key]=0; };
+const stick=$('stick');
+function drag(e){
+  const r=stick.getBoundingClientRect(), clamp=v=>Math.max(-1,Math.min(1,v));
+  joy.x=clamp((e.clientX-r.left-55)/45); joy.y=clamp((e.clientY-r.top-55)/45);
+  $('knob').style.transform=`translate(${joy.x*33}px,${joy.y*33}px)`;
+}
+stick.onpointerdown=e=>{ stick.setPointerCapture(e.pointerId); drag(e); };
+stick.onpointermove=e=>{ if(stick.hasPointerCapture(e.pointerId)) drag(e); };
+stick.onlostpointercapture=()=>{ joy.x=joy.y=0; $('knob').style.transform=''; };
+
+save.age??=16; save.life??=100;
+let npcs=[], level=0, last=0, stepAt=0, saveAt=0;
+
+save.look??={head:10,width:24,torso:27,legs:22,shirt:'#c22f45',skin:'#c98f65',hair:'#2a1a14'};
+const mix=(a,b,k)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.substr(i,2),16)*(1-k)+parseInt(b.substr(i,2),16)*k).toString(16).padStart(2,'0')).join('');
+let drawn='', car=null, cars=[];
+
+function dress(){
+  const L_=save.look, age=Math.floor(save.age), key=age+JSON.stringify(L_)+(car?car.icon:'');
+  if(key===drawn) return;
+  drawn=key;
+  const grey=Math.min(1,Math.max(0,(age-35)/35)), old=Math.min(1,Math.max(0,(age-55)/20));
+  const hair=mix(L_.hair,'#eeeeee',grey), r=+L_.head, w=+L_.width, t=+L_.torso*(1-.15*old), g=+L_.legs;
+  const hip=78-g, top=hip-t, hy=top-r+3+old*5, x=22-w/2;
+  const leg=(c,px)=>`<rect class="${c}" x="${px}" y="${hip-3}" width="8" height="${g+3}" rx="4" fill="#2d2a45"/>`;
+  walker.innerHTML=car?`<div class="car">${car.icon}</div>`:
+    `<svg width="44" height="80" viewBox="0 0 44 80" style="overflow:visible">${leg('l',13)}${leg('r',23)}<rect x="${x}" y="${top}" width="${w}" height="${t+2}" rx="${8+old*4}" fill="${L_.shirt}"/><circle cx="22" cy="${hy}" r="${r}" fill="${hair}"/>${age>=50?`<circle cx="22" cy="${hy-r*.35}" r="${r*.45*old+1}" fill="${L_.skin}"/>`:''}${age>=65?'<path d="M40 48V79" stroke="#6b431f" stroke-width="3"/>':''}</svg>`;
+  walker.style.height=car?'36px':'80px';
+  walker.style.scale=age<20?'.85':'1';
+  const lines=age<40?'':`<path d="M20 18h16M22 14h12${age>=60?'M15 33l5 2M41 33l-5 2M20 40q3 4 2 7M36 40q-3 4-2 7':''}" stroke="#0006" fill="none"/>`;
+  $('face').innerHTML=`<circle cx="28" cy="30" r="22" fill="${L_.skin}"/><path d="M6 30Q6 6 28 6T50 30Q42 ${12-old*8} 28 ${13-old*8}T6 30Z" fill="${hair}"/><circle cx="20" cy="28" r="3"/><circle cx="36" cy="28" r="3"/><path d="M20 42q8 5 16 0" stroke="#5a2a20" stroke-width="2" fill="none"/>${lines}`;
+}
+
+function lookPanel(){
+  const box=$('shop'); box.innerHTML='<b>Your character</b>';
+  const names={head:['Head',7,14],width:['Body width',18,34],torso:['Torso',20,32],legs:['Legs',16,30],shirt:['Shirt'],skin:['Skin'],hair:['Hair']};
+  for(const [k,[label,min,max]] of Object.entries(names)){
+    const row=document.createElement('label'), i=document.createElement('input');
+    row.style.display='block'; row.textContent=label+' ';
+    i.type=min?'range':'color'; if(min){ i.min=min; i.max=max; }
+    i.value=save.look[k]; i.oninput=()=>{ save.look[k]=i.value; dress(); persist(); };
+    row.append(i); box.append(row);
+  }
+  const b=document.createElement('button'); b.textContent='Play'; b.onclick=()=>{ box.hidden=true; }; box.append(b);
+  box.hidden=false;
+}
+
+function parked(){
+  const a=Math.random()*2*Math.PI, d=25+Math.random()*120;
+  const at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
+  const icon=['🚗','🏍️','🚚','🛺'][Math.floor(Math.random()*4)], el=document.createElement('div'); el.className='car'; el.textContent=icon;
+  return {at,icon,open:Math.random()<.35,marker:new maplibregl.Marker({element:el}).setLngLat(at).addTo(map)};
+}
+function ride(){
+  if(level||save.life<=0) return;
+  if(car){ car.at=me; car.open=true; car.marker.setLngLat(me).addTo(map); cars.push(car); car=null; $('msg').textContent='You got out.'; dress(); return; }
+  const t=cars.find(c=>dist(me,c.at)<12);
+  if(!t){ $('msg').textContent='No vehicle close enough.'; return; }
+  if(!t.open){ $('msg').textContent='It is locked and has no keys.'; return; }
+  car=t; car.marker.remove(); cars.splice(cars.indexOf(t),1); dress(); sound(70,.9,.3,0,'sawtooth',180);
+  npcs.forEach(n=>{ if(dist(me,n.at)<50){ n.angry=10; } });
+  $('msg').textContent='Keys were inside. You took it, and people noticed.';
+}
+$('ride').onclick=ride; $('look').onclick=lookPanel;
+
+const THINGS={stick:['🥢',12],stone:['🪨',20],trash:['🗑️',0]};
+let litter=[], bag=[];
+function thing(type){ const el=document.createElement('div'); el.className='item'; el.textContent=THINGS[type][0]; return el; }
+function drop(){
+  const type=['stick','stone','trash'][Math.floor(Math.random()*3)];
+  const a=Math.random()*2*Math.PI, d=8+Math.random()*60;
+  const at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
+  return {at,type,marker:new maplibregl.Marker({element:thing(type)}).setLngLat(at).addTo(map)};
+}
+const carrying=()=>$('throw').textContent=`Throw (${bag.length})`;
+function pick(){
+  if(save.life<=0||level||car) return;
+  const t=litter.find(i=>dist(me,i.at)<8);
+  if(!t){ $('msg').textContent='Walk closer to an item.'; return; }
+  if(t.type!=='trash' && bag.length>=5){ $('msg').textContent='Your hands are full.'; return; }
+  t.marker.remove(); litter.splice(litter.indexOf(t),1,drop()); sound(500,.1,.2,0,'triangle',800);
+  if(t.type==='trash'){ save.coins+=5; persist(); hud(); $('msg').textContent='Street cleaned: +5 coins.'; return; }
+  bag.push(t.type); carrying(); $('msg').textContent=`Picked up a ${t.type}.`;
+}
+function toss(){
+  if(save.life<=0||level||car) return;
+  if(!bag.length){ $('msg').textContent='Pick up a stick or stone first.'; return; }
+  const type=bag.pop(); carrying(); sound(700,.2,.15,0,'sine',250);
+  const a=heading*Math.PI/180, from=me;
+  const target=npcs.filter(n=>dist(me,n.at)<35).sort((x,y)=>dist(me,x.at)-dist(me,y.at))[0];
+  const end=target?target.at:[from[0]+20*Math.sin(a)/MX, from[1]+20*Math.cos(a)/MY];
+  const m=new maplibregl.Marker({element:thing(type)}).setLngLat(from).addTo(map), t0=performance.now();
+  const fly=now=>{
+    const p=Math.min(1,Math.max(0,(now-t0)/450));
+    m.setLngLat([from[0]+(end[0]-from[0])*p, from[1]+(end[1]-from[1])*p]).setOffset([0,-30-Math.sin(p*Math.PI)*60]);
+    shot={type,h:3+Math.sin(p*Math.PI)*6, at:[from[0]+(end[0]-from[0])*p, from[1]+(end[1]-from[1])*p]};
+    if(p<1) return requestAnimationFrame(fly);
+    m.remove(); shot=null;
+    if(target && dist(target.at,end)<6) struck(target,THINGS[type][1]);
+    else $('msg').textContent='You missed.';
+  };
+  requestAnimationFrame(fly);
+}
+function struck(n,damage){
+  n.hp=(n.hp??40)-damage; sound(180,.18,.4,0,'square',60);
+  n.el.classList.add('reel'); setTimeout(()=>n.el.classList.remove('reel'),300);
+  npcs.forEach(o=>{ if(o===n||dist(n.at,o.at)<30){ o.angry=10; o.wait=1; o.el.classList.add('angry'); } });
+  save.coins=Math.max(0,save.coins-50); persist(); hud();
+  if(n.hp<=0){ n.marker.remove(); npcs.splice(npcs.indexOf(n),1,person()); $('msg').textContent='They are hurt and left. People are furious.'; }
+  else $('msg').textContent='Hit! You paid 50 coins and people are angry.';
+}
+$('pick').onclick=pick; $('throw').onclick=toss;
+
+let shot=null, drawnAt=0;
+function render3d(now){
+  if(now-drawnAt<33 || !map.getSource('actors')) return;
+  drawnAt=now;
+  const out=[];
+  // box: f = metres forward, r = metres right, b = base height, h = height, w = width, d = depth
+  const box=(at,dir,f,r,b,h,w,d,c)=>{
+    const sin=Math.sin(dir), cos=Math.cos(dir);
+    const ring=[[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([x,y])=>{
+      const R=r+x*w/2, F=f+y*d/2;
+      return [at[0]+(R*cos+F*sin)/MX, at[1]+(F*cos-R*sin)/MY];
+    });
+    out.push({type:'Feature',properties:{b,h:b+h,c},geometry:{type:'Polygon',coordinates:[ring]}});
+  };
+  const human=(at,dir,look,age,moving,base,seed=0)=>{
+    const S=.07*(age<20?.85:1), old=Math.min(1,Math.max(0,(age-55)/20));
+    const hair=mix(look.hair,'#eeeeee',Math.min(1,Math.max(0,(age-35)/35)));
+    const legs=look.legs*S, torso=look.torso*S*(1-.15*old), head=look.head*2*S, w=look.width*S;
+    const swing=moving?Math.sin(now/110+seed)*.7:0, lean=old*.6, neck=base+legs+torso;
+    for(const side of [-1,1]){
+      box(at,dir,swing*side,side*w*.25,base,legs,w*.32,.6,'#2d2a45');
+      box(at,dir,-swing*side*.8,side*(w/2+.25),base+legs+torso*.25,torso*.7,.4,.5,look.skin);
+    }
+    box(at,dir,lean*.5,0,base+legs,torso,w,w*.55,look.shirt);
+    box(at,dir,lean,0,neck,head,head,head,look.skin);
+    box(at,dir,lean-head*.1,0,neck+head*.7,head*.45,head*1.12,head*1.05,hair);
+    if(age>=50) box(at,dir,lean,0,neck+head*1.15,.08,head*(.2+old*.5),head*(.2+old*.5),look.skin);
+    if(age>=65) box(at,dir,lean+.5,w/2+.6,base,legs+torso*.3,.2,.2,'#6b431f');
+  };
+  const vehicle=(at,dir,icon)=>{
+    if(icon==='🚚'){
+      box(at,dir,3.2,0,.8,2.6,3,2.4,'#d9772b'); box(at,dir,-1.2,0,.8,3.6,3.2,6,'#e8e2d0');
+      for(const f of [-3,0,3]) for(const r of [-1.6,1.6]) box(at,dir,f,r,0,1.2,.6,1.3,'#1b1b1b');
+    }else if(icon==='🛺'){
+      box(at,dir,-.6,0,.6,1,2.4,3,'#2f8f4e'); box(at,dir,-.8,0,2.8,.4,2.6,3.2,'#f2c14e'); box(at,dir,-2,0,1.6,1.2,2.4,.3,'#2f8f4e');
+      box(at,dir,1.3,0,.6,1.4,1.2,1,'#2f8f4e');
+      for(const [f,r] of [[2,0],[-1.5,-1.2],[-1.5,1.2]]) box(at,dir,f,r,0,1,.5,1,'#1b1b1b');
+    }else if(icon==='🚗'){
+      box(at,dir,0,0,.6,1.3,3,6,'#c0392b'); box(at,dir,-.4,0,1.9,1.2,2.6,3,'#9fd3e6');
+      for(const f of [-2,2]) for(const r of [-1.5,1.5]) box(at,dir,f,r,0,1.1,.6,1.2,'#1b1b1b');
+    }else{
+      for(const f of [-1.5,1.5]) box(at,dir,f,0,0,1.3,.4,1.3,'#1b1b1b');
+      box(at,dir,0,0,.8,.8,.8,3,'#2563a8'); box(at,dir,1.3,0,1.6,.8,1.8,.3,'#333333');
+    }
+  };
+  const item=(at,type,base)=>{
+    if(type==='stick') box(at,.8,0,0,base,.35,.35,2.6,'#6b431f');
+    else if(type==='stone') box(at,.4,0,0,base,.7,1,.9,'#777777');
+    else { box(at,0,0,0,base,1.3,1,1,'#3d7a4a'); box(at,0,0,0,base+1.3,.2,1.2,1.2,'#24492c'); }
+  };
+  const a=heading*Math.PI/180, age=Math.floor(save.age), moving=walker.classList.contains('walking');
+  if(car){ vehicle(me,a,car.icon); human(me,a,save.look,age,false,1); }
+  else human(me,a,save.look,age,moving,level*8);
+  npcs.forEach((n,i)=>{
+    if(n.prev && dist(n.prev,n.at)>.02) n.face=Math.atan2((n.at[0]-n.prev[0])*MX,(n.at[1]-n.prev[1])*MY);
+    n.prev=n.at;
+    n.shirt??=['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][i%4];
+    human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.angry?'#ff2a1f':n.shirt},30,true,0,i);
+  });
+  cars.forEach(c=>vehicle(c.at,1.2,c.icon));
+  litter.forEach(i=>item(i.at,i.type,0));
+  items.forEach(t=>{
+    box(t.at,.5,0,0,0,1.3,2.6,1.7,'#6e3519'); box(t.at,.5,0,0,1.3,.6,2.7,1.8,'#8a4a24');
+    box(t.at,.5,0,0,0,2,.5,1.9,'#ffd25a'); box(t.at,.5,0,0,2,12,.2,.2,'#ffe9a0');
+  });
+  if(shot) item(shot.at,shot.type,shot.h);
+  map.getSource('actors').setData({type:'FeatureCollection',features:out});
+}
+
+const signs=new Map();
+function sign(key,at,lift){
+  let m=signs.get(key);
+  if(!m){ const el=document.createElement('div'); el.className='sign'; el.textContent='SANKHA';
+    m=new maplibregl.Marker({element:el}).setLngLat(at).addTo(map); signs.set(key,m); }
+  m.setLngLat(at).setOffset([0,-lift]); m.used=true;
+}
+function placeSigns(){
+  signs.forEach(m=>m.used=false);
+  cars.forEach((c,i)=>{ if(c.icon!=='🏍️') sign(c,c.at,34); });
+  if(car && car.icon!=='🏍️') sign(car,me,52);
+  if(map.getLayer('houses')) for(const f of map.queryRenderedFeatures({layers:['houses']})){
+    const p=f.geometry.type==='Polygon'?f.geometry.coordinates[0][0]:f.geometry.coordinates[0][0][0];
+    const key=p[0].toFixed(5)+p[1].toFixed(5);
+    if((Math.round(p[0]*1e5)+Math.round(p[1]*1e5))%9===0 && dist(me,p)<150) sign(key,p,22);
+  }
+  for(const name of Object.keys(save.owned)){ const [,x,y]=AREAS.find(a=>a[0]===name); sign(name,[x,y],50); }
+  signs.forEach((m,k)=>{ if(!m.used){ m.remove(); signs.delete(k); } });
+}
+
+// road routing over the loaded map tiles
+let graph=new Map(), route=[], goal=-2, routeAt=0;
+function roads(){
+  graph=new Map();
+  if(!map.getSource('k')) return;
+  const node=p=>{ const k=p[0].toFixed(4)+','+p[1].toFixed(4); if(!graph.has(k)) graph.set(k,{p,next:new Set()}); return k; };
+  for(const f of map.querySourceFeatures('k',{sourceLayer:'roads'})){
+    const g=f.geometry, lines=g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
+    for(const line of lines) for(let i=1;i<line.length;i++){
+      const a=node(line[i-1]), b=node(line[i]);
+      if(a!==b){ graph.get(a).next.add(b); graph.get(b).next.add(a); }
+    }
+  }
+}
+function findRoute(to){
+  let start, best=1e9;
+  graph.forEach((n,k)=>{ const d=dist(me,n.p); if(d<best){ best=d; start=k; } });
+  if(!start) return [me,to];
+  const cost=new Map([[start,0]]), from=new Map(), open=new Set([start]);
+  let end=start;
+  while(open.size){
+    let cur, low=1e12;
+    for(const k of open) if(cost.get(k)<low){ low=cost.get(k); cur=k; }
+    open.delete(cur);
+    if(dist(graph.get(cur).p,to)<dist(graph.get(end).p,to)) end=cur;
+    if(dist(graph.get(cur).p,to)<20) break;
+    for(const k of graph.get(cur).next){
+      const c=low+dist(graph.get(cur).p,graph.get(k).p);
+      if(c<(cost.get(k)??1e12)){ cost.set(k,c); from.set(k,cur); open.add(k); }
+    }
+  }
+  const path=[];
+  for(let k=end;k;k=from.get(k)) path.unshift(graph.get(k).p);
+  return [me,...path,to];
+}
+function target(){
+  const near=list=>list.map(t=>t.at).sort((a,b)=>dist(me,a)-dist(me,b))[0];
+  if(goal===-2) return ['Treasure',near(items)];
+  if(goal===-1) return ['Vehicle',near(cars)];
+  return [AREAS[goal][0],[AREAS[goal][1],AREAS[goal][2]]];
+}
+$('nav').onclick=()=>{
+  goal=goal+1>=AREAS.length?-2:goal+1; routeAt=0;
+  $('msg').textContent=`Route set: ${target()[0]}`;
+};
+function navigate(now){
+  const [name,to]=target();
+  if(!to) return;
+  if(now>routeAt){
+    routeAt=now+2000; roads(); route=findRoute(to); placeSigns();
+    map.getSource('route')?.setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:route}});
+  }
+  const c=$('radar').getContext('2d'), h=heading*Math.PI/180;
+  const xy=p=>{ const x=(p[0]-me[0])*MX, y=(p[1]-me[1])*MY; return [130+(x*Math.cos(h)-y*Math.sin(h))*.8, 130-(x*Math.sin(h)+y*Math.cos(h))*.8]; };
+  const line=(pts,color,width)=>{ c.strokeStyle=color; c.lineWidth=width; c.beginPath(); pts.forEach((p,i)=>c[i?'lineTo':'moveTo'](...xy(p))); c.stroke(); };
+  const dot=(p,color,r=6)=>{
+    let [x,y]=xy(p); const d=Math.hypot(x-130,y-130);
+    if(d>118){ x=130+(x-130)*118/d; y=130+(y-130)*118/d; }
+    c.fillStyle=color; c.beginPath(); c.arc(x,y,r,0,7); c.fill();
+  };
+  c.clearRect(0,0,260,260);
+  graph.forEach(n=>n.next.forEach(k=>line([n.p,graph.get(k).p],'#7d8b84',3)));
+  line(route,'#c94bff',8);
+  cars.forEach(v=>dot(v.at,'#4aa8ff'));
+  npcs.forEach(n=>{ if(n.angry) dot(n.at,'#ff3b30'); });
+  items.forEach(t=>dot(t.at,'#ffd23f'));
+  dot(to,'#c94bff',10);
+  c.fillStyle='#fff'; c.beginPath(); c.moveTo(130,116); c.lineTo(140,142); c.lineTo(130,136); c.lineTo(120,142); c.fill();
+  c.font='bold 22px system-ui'; c.textAlign='center'; c.fillText(Math.round(dist(me,to))+' m',130,232);
+}
+
+const tracks=[], player=new Audio();
+let track=0, musicOn=true;
+player.volume=.5;
+(async()=>{
+  for(let i=1;i<=20;i++){
+    try{ const r=await fetch(`track${i}.mp3`); if(!r.ok) break; tracks.push(URL.createObjectURL(await r.blob())); }
+    catch(e){ break; }
+  }
+})();
+function playMusic(){
+  if(!musicOn || !tracks.length || !player.paused) return;
+  if(!player.src) player.src=tracks[track];
+  player.play().catch(()=>{});
+}
+player.onended=()=>{ track=(track+1)%tracks.length; player.src=tracks[track]; player.play().catch(()=>{}); };
+addEventListener('pointerdown',playMusic); addEventListener('keydown',playMusic);
+$('music').onclick=()=>{
+  musicOn=!musicOn; $('music').textContent=musicOn?'Music on':'Music off';
+  musicOn?playMusic():player.pause();
+};
+
+function person(){
+  const a=Math.random()*2*Math.PI, d=15+Math.random()*70;
+  const at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
+  const el=document.createElement('div'); el.className='walker npc walking';
+  el.innerHTML=WALKER.replace('#c22f45',['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][Math.floor(Math.random()*4)]);
+  return {at,dir:a,type:['flee','flee','fight','fight','deadly'][Math.floor(Math.random()*5)],angry:0,wait:0,el,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
+}
+function hurt(n){
+  save.life=Math.max(0,save.life-n); sound(160,.2,.4,0,'square',60); navigator.vibrate?.(150);
+}
+function hit(){
+  if(save.life<=0||level||car) return;
+  const t=npcs.find(n=>dist(me,n.at)<7);
+  if(!t){ $('msg').textContent='Nobody is close enough.'; return; }
+  sound(200,.15,.4,0,'square',70);
+  npcs.forEach(n=>{ if(n===t||dist(t.at,n.at)<40){ n.angry=10; n.wait=.8; n.el.classList.add('angry'); } });
+  save.coins=Math.max(0,save.coins-50);
+  $('msg').textContent='People saw that! You paid 50 coins and they are coming for you.';
+}
+function climb(){
+  if(level<3&&!car){ level++; marker.setOffset([0,-level*40]); $('msg').textContent=`You are ${level*3} m up.`; }
+}
+function jump(){
+  if(!level) return;
+  const damage=level*level*8; level=0; marker.setOffset([0,0]); hurt(damage);
+  $('msg').textContent=`Hard landing: -${damage} life.`;
+}
+$('hit').onclick=hit; $('climb').onclick=climb; $('jump').onclick=jump;
+
+function die(){
+  const box=$('shop'), old=Math.floor(save.age);
+  box.innerHTML=`<b>Your life ended at age ${old}.</b><div>Your coins and buildings pass to the next generation.</div>`;
+  const b=document.createElement('button'); b.textContent='Start a new life';
+  b.onclick=()=>{ save.age=16; save.life=100; level=0; car=null; drawn=''; bag=[]; carrying(); marker.setOffset([0,0]); npcs.forEach(n=>n.angry=0); box.hidden=true; persist(); };
+  box.append(b); box.hidden=false;
+}
+function live(dt){
+  save.age+=dt/(demo?2:120);
+  if(save.age>=80) save.life=0;
+  npcs=npcs.map(n=>{
+    let d=dist(me,n.at);
+    if(d>250){ n.marker.remove(); return person(); }
+    n.angry=Math.max(0,n.angry-dt); n.wait-=dt;
+    n.el.classList.toggle('angry',n.angry>0);
+    if(n.angry){
+      if(n.type==='flee'){ const k=-5*dt/Math.max(d,1); n.at=[n.at[0]+(me[0]-n.at[0])*k, n.at[1]+(me[1]-n.at[1])*k]; }
+      else if(d>3){ const k=Math.min(1,(n.type==='deadly'?9:6)*dt/d); n.at=[n.at[0]+(me[0]-n.at[0])*k, n.at[1]+(me[1]-n.at[1])*k]; }
+      else if(n.wait<=0 && !level && !car){ hurt(n.type==='deadly'?25:8); n.wait=1.2; if(n.type==='deadly') $('msg').textContent='This one is trying to kill you. Run!'; }
+    }else{
+      if(Math.random()<dt/3) n.dir=Math.random()*2*Math.PI;
+      n.at=[n.at[0]+Math.cos(n.dir)*2*dt/MX, n.at[1]+Math.sin(n.dir)*2*dt/MY];
+    }
+    n.marker.setLngLat(n.at); return n;
+  });
+  if(!npcs.some(n=>n.angry)) save.life=Math.min(100,save.life+dt*.5);
+  const years=Math.floor(save.age);
+  $('age').textContent=`Age ${years} · Life ${Math.ceil(save.life)}`;
+  $('life').style.width=save.life+'%';
+  $('life').style.background=save.life>40?'#4ccf6a':'#e0453a';
+  dress();
+  if(save.life<=0){ save.life=0; persist(); die(); }
+}
+
+function loop(now){
+  const dt=Math.min(.05,(now-last)/1000); last=now;
+  const turn=joy.x+(keys.ArrowRight||0)-(keys.ArrowLeft||0);
+  const go=Math.max(-1,Math.min(1,-joy.y+(keys.ArrowUp||0)-(keys.ArrowDown||0)));
+  const paused=!$('shop').hidden;
+  const moving=!paused && !level && Math.abs(go)>.15;
+  heading+=turn*100*dt;
+  if(moving){
+    const a=heading*Math.PI/180, m=go*(car?28:save.age<50?12:save.age<65?9:6)*dt;
+    me=[Math.min(BOX[2],Math.max(BOX[0],me[0]+m*Math.sin(a)/MX)), Math.min(BOX[3],Math.max(BOX[1],me[1]+m*Math.cos(a)/MY))];
+    if(now>stepAt){ car?sound(90,.25,.12,0,'sawtooth',110):footstep(); stepAt=now+(car?220:300); }
+    if(now>saveAt){ persist(); saveAt=now+3000; }
+  }
+  walker.classList.toggle('walking',moving);
+  marker.setLngLat(me); map.jumpTo({center:me,bearing:heading});
+  collect(); render3d(now); navigate(now);
+  litter=litter.map(i=>{ if(dist(me,i.at)<150) return i; i.marker.remove(); return drop(); });
+  cars=cars.map(c=>{ if(dist(me,c.at)<300) return c; c.marker.remove(); return parked(); });
+  if(!paused){ live(dt); if(now>saveAt){ persist(); saveAt=now+3000; } }
+  requestAnimationFrame(loop);
+}
+
+const marker=new maplibregl.Marker({element:walker,anchor:'bottom'}).setLngLat(START);
+function boot(style){
+  map=new maplibregl.Map({container:'map',style,center:START,zoom:18.6,pitch:62,maxPitch:70,attributionControl:{compact:true}});
+  marker.addTo(map);
+  $('land').onclick=()=>{ shop(); $('shop').hidden=false; };
+  map.on('load',()=>{
+    map.addSource('mine',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'mine',type:'fill-extrusion',source:'mine',paint:{'fill-extrusion-color':'#f2b134','fill-extrusion-height':['get','h']}});
+    map.addSource('route',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'route',type:'line',source:'route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#c94bff','line-width':7}},map.getLayer('houses')?'houses':undefined);
+    map.addSource('actors',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+    map.addLayer({id:'actors',type:'fill-extrusion',source:'actors',paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','h']}});
+    buildings(); npcs=Array.from({length:10},person); cars=Array.from({length:6},parked); dress(); litter=Array.from({length:14},drop); carrying(); items=Array.from({length:12},spawn); hud();
+    $('msg').textContent='Joystick or arrow keys to explore.';
+    requestAnimationFrame(t=>{last=t; loop(t);});
+  });
+}
+fetch('kathmandu.pmtiles').then(r=>{if(!r.ok) throw 0; return r.blob();})
+  .then(b=>{protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([b],'k.pmtiles')))); boot(vector);})
+  .catch(()=>boot(online));
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
