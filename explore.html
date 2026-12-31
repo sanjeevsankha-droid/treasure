@@ -666,24 +666,29 @@ const peopleLayer={id:'people',type:'custom',renderingMode:'3d',
   onAdd(m,gl){
     origin=maplibregl.MercatorCoordinate.fromLngLat(START); unit=origin.meterInMercatorCoordinateUnits();
     this.camera=new THREE.Camera();
-    this.renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
+    // MapLibre owns this WebGL context. Keep the Three.js layer lightweight:
+    // PMREM environment conversion was expensive on mobile and could trigger
+    // GPU/context failure after extended driving.
+    this.renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:false});
     this.renderer.autoClear=false;
+    this.renderer.setPixelRatio(1);
     this.renderer.resetState();
-    const pm=new THREE.PMREMGenerator(this.renderer);
-    scene.environment=pm.fromEquirectangular(skyTexture()).texture; pm.dispose();
-    this.renderer.resetState();
+    scene.environment=null;
   },
   render(gl,matrix){
-    const place=new THREE.Matrix4().makeTranslation(origin.x,origin.y,origin.z).scale(new THREE.Vector3(unit,-unit,unit));
-    this.camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(place);
-    this.renderer.resetState(); this.renderer.render(scene,this.camera);
-    const me3=people.get(0);
-    if(me3 && me3.g.visible){
-      const shown=[...people.values()].filter(p=>p!==me3 && p.g.visible);
-      shown.forEach(p=>p.g.visible=false);
-      this.renderer.clearDepth(); this.renderer.render(scene,this.camera);
-      shown.forEach(p=>p.g.visible=true);
-    }
+    if(!this.renderer || gl.isContextLost && gl.isContextLost()) return;
+    try{
+      const place=new THREE.Matrix4().makeTranslation(origin.x,origin.y,origin.z).scale(new THREE.Vector3(unit,-unit,unit));
+      this.camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(place);
+      this.renderer.resetState(); this.renderer.render(scene,this.camera);
+      const me3=people.get(0);
+      if(me3 && me3.g.visible){
+        const shown=[...people.values()].filter(p=>p!==me3 && p.g.visible);
+        shown.forEach(p=>p.g.visible=false);
+        this.renderer.clearDepth(); this.renderer.render(scene,this.camera);
+        shown.forEach(p=>p.g.visible=true);
+      }
+    }catch(e){ console.warn('3D layer render skipped:',e); }
   }
 };
 
@@ -727,9 +732,10 @@ function enter(){
 $('enter').onclick=enter;
 $('jobs').onclick=()=>board();
 
-const motes=Array.from({length:60},()=>({x:Math.random(),y:Math.random(),r:.5+Math.random()*1.8,v:.01+Math.random()*.02}));
+const motes=Array.from({length:28},()=>({x:Math.random(),y:Math.random(),r:.5+Math.random()*1.8,v:.01+Math.random()*.02}));
 let moteAt=0;
 function dust(now){
+  if(document.hidden){ requestAnimationFrame(dust); return; }
   const cv=$('dust'), c=cv.getContext('2d'), dt=Math.min(.05,(now-moteAt)/1000); moteAt=now;
   if(cv.width!==innerWidth){ cv.width=innerWidth; cv.height=innerHeight; }
   c.clearRect(0,0,cv.width,cv.height); c.fillStyle='rgba(255,232,180,.55)';

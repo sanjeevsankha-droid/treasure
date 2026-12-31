@@ -1,13 +1,16 @@
-const CACHE='hunt-v23';
+const CACHE='hunt-v24';
 const FILES=['https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js','https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css','https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js','./','index.html','explore.html','delivery.html',
 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js',
 'https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js',
 'https://cdn.jsdelivr.net/npm/protomaps-leaflet@4.0.1/dist/protomaps-leaflet.js'];
-self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(async c=>{
-  await c.addAll(FILES);
+self.addEventListener('install',e=>e.waitUntil((async()=>{
+  const c=await caches.open(CACHE);
+  // Cache each asset independently so one failed CDN request cannot abort
+  // installation of the whole service worker.
+  await Promise.allSettled(FILES.map(url=>c.add(url)));
   await c.add('kathmandu.pmtiles').catch(()=>{});
-})));
+})()));
 self.addEventListener('install',()=>self.skipWaiting());
 // game pages: newest from the internet first, saved copy when offline. Large files: saved copy first.
 self.addEventListener('fetch',e=>{
