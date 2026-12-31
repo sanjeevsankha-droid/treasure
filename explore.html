@@ -70,7 +70,7 @@ footer button{padding:8px 2px;font-size:12px;opacity:.92}
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
 <div id="drive" hidden><button id="left">◀</button><button id="right">▶</button><button id="brake">BRAKE</button><button id="gas">GAS</button><button id="exit">Get out</button><div id="kmh"></div></div>
-<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
+<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="talk">Talk</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js"></script>
@@ -390,7 +390,10 @@ function render3d(now){
     if(n.prev && dist(n.prev,n.at)>.02) n.face=Math.atan2((n.at[0]-n.prev[0])*MX,(n.at[1]-n.prev[1])*MY);
     n.prev=n.at;
     n.shirt??=['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][i%4];
-    if(inside<0) human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.angry?'#ff2a1f':n.shirt},30,true,0,i+1);
+    if(inside<0){
+      const look={...(n.look||{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.shirt}),shirt:n.angry?'#ff2a1f':(n.look?.shirt||n.shirt)};
+      human(n.at,n.face||0,look,n.age||30,true,0,i+1);
+    }
   });
   cars.forEach(c=>vehicle(c.at,1.2,c.icon,c));
   litter.forEach(i=>item(i.at,i.type,0));
@@ -625,6 +628,30 @@ function makeHuman(look,age){
   for(const x of [-.38,.38]) add(head,ball(H*.11),'#1b120e',x*H,H*.94,H*.1);
   add(head,ball(H*.17),look.skin,0,H,-H*.18);
   add(head,new THREE.BoxGeometry(H*.55,H*.08,H*.09),'#8a3f38',0,H*.92,-H*.52);
+  // Small facial and clothing details make the three prototype residents easier to read at street level.
+  for(const side of [-1,1]){
+    add(head,ball(H*.12),look.skin,side*H*.98,0,-H*.02); // ears
+    add(head,new THREE.BoxGeometry(H*.3,H*.045,H*.035),hair,side*H*.38,H*1.08,H*.12); // brows
+  }
+  add(head,new THREE.ConeGeometry(H*.12,H*.28,8),look.skin,0,H*.08,-H*.34).rotation.x=Math.PI/2; // nose
+  // shirt collar and front buttons
+  add(body,new THREE.BoxGeometry(.16,.035,.12),look.collar||'#e5d8c4',0,.015,T*.88);
+  for(let z=T*.28;z<T*.78;z+=T*.22) add(body,new THREE.SphereGeometry(.012,6,5),look.buttons||'#e7d6a8',0,.115,z);
+  // hands and shoes
+  arms.forEach((pair,i)=>add(pair[1],ball(.065),look.skin,0,0,-T*.58));
+  legs.forEach((pair,i)=>add(pair[1],new THREE.BoxGeometry(.13,.25,.09),look.shoes||'#29221e',0,.07,-L_*.48));
+  if(look.backpack){
+    add(body,new THREE.BoxGeometry(.32,.15,.42),look.bag||'#8b3d2e',0,-.17,T*.55);
+    add(body,new THREE.BoxGeometry(.36,.17,.07),look.bag||'#8b3d2e',0,-.18,T*.34);
+  }
+  if(look.apron){
+    add(body,new THREE.BoxGeometry(.28,.035,T*.64),look.apron,0,.12,T*.46);
+    add(body,new THREE.BoxGeometry(.34,.045,.08),look.apron,0,.13,T*.72);
+  }
+  if(look.style==='topi'){
+    add(head,new THREE.CylinderGeometry(H*.65,H*.78,H*.42,12),look.hat||'#282d43',0,0,H*.95);
+    add(head,new THREE.CylinderGeometry(H*.78,H*.78,H*.08,12),look.hat||'#282d43',0,0,H*.76);
+  }
   if(age>=50) add(head,ball(H*(.35+old*.3)),look.skin,0,-H*.1,H*1.05).scale.z=.4;
   if(age>=65) add(g,new THREE.CylinderGeometry(.025,.025,L_+.1,8),'#6b431f',.42*W,.25,(L_+.1)/2).rotation.x=Math.PI/2;
   add(g,new THREE.PlaneGeometry(.9,.9),'#000000',0,0,.02).material=new THREE.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false});
@@ -959,13 +986,31 @@ function vehicle(at,dir,icon,key){
   v.g.rotation.z=-dir;
 }
 
+const NPC_PROFILES=[
+  {name:'Ramesh dai · tea seller',age:42,look:{head:10,width:25,torso:29,legs:23,skin:'#b98260',hair:'#241812',shirt:'#34735a',pants:'#34313a',shoes:'#29221e',style:'cap',collar:'#e5cda5',apron:'#a34c32'},lines:['Namaste! Chiya khane ho?','Dharahara tira aaja dherai manche aako chha.','Kathmandu ko bihana chiya bina chaldaina!']},
+  {name:'Aastha · college student',age:20,look:{head:10,width:22,torso:26,legs:22,skin:'#d0a07a',hair:'#211713',shirt:'#315b9a',pants:'#252b36',shoes:'#ece8df',style:'long',backpack:true,bag:'#8d3e37'},lines:['Hi! College jana dhilo bhairachha.','Yo area ma ramro photo spot chha ni.','Traffic chai Kathmandu ko sabai bhanda thulo problem!']},
+  {name:'Hari bahadur · retired teacher',age:66,look:{head:10,width:25,torso:28,legs:21,skin:'#b98260',hair:'#d7d0c2',shirt:'#754a37',pants:'#4b4035',shoes:'#302820',style:'topi',hat:'#30364b',collar:'#e6dfcc'},lines:['Namaste babu. Yo sahar dherai badliyeko chha.','Dharahara hamro saharko chinari ho.','Bistarai hidnus hai, bato herera.']}
+];
+let npcSerial=0;
 function person(){
+  const profile=NPC_PROFILES[npcSerial++%NPC_PROFILES.length];
   const a=Math.random()*2*Math.PI, d=15+Math.random()*70;
   const at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
   const el=document.createElement('div'); el.className='walker npc walking';
   el.innerHTML=WALKER.replace('#c22f45',['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][Math.floor(Math.random()*4)]);
-  return {at,dir:a,type:['flee','flee','fight','fight','deadly'][Math.floor(Math.random()*5)],angry:0,wait:0,el,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
+  return {at,dir:a,type:['flee','flee','fight','fight','deadly'][Math.floor(Math.random()*5)],angry:0,wait:0,el,profile,age:profile.age,look:profile.look,line:0,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
 }
+function talk(){
+  if(car||level||inside>=0){ $('msg').textContent='Get out and stand near someone to talk.'; return; }
+  const n=npcs.filter(x=>x.profile).sort((a,b)=>dist(me,a.at)-dist(me,b.at))[0];
+  if(!n||dist(me,n.at)>22){ $('msg').textContent='Walk closer to a person first.'; return; }
+  const p=n.profile, line=p.lines[n.line++%p.lines.length];
+  $('msg').textContent=p.name+': “'+line+'”';
+  n.face=Math.atan2((me[0]-n.at[0])*MX,(me[1]-n.at[1])*MY);
+  n.wait=2;
+  sound(520,.07,.12,0,'sine',660);
+}
+$('talk').onclick=talk;
 function hurt(n){
   save.life=Math.max(0,save.life-n); sound(160,.2,.4,0,'square',60); navigator.vibrate?.(150);
 }
