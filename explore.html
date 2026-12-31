@@ -64,7 +64,8 @@ footer button{padding:8px 2px;font-size:12px;opacity:.92}
 </head>
 <body>
 <div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="dof" class="fx"></div><div id="fog" class="fx"></div><canvas id="dust" class="fx"></canvas><div id="edge" class="fx"></div>
-<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<div id="load" style="position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;background:#27101a;font:700 18px system-ui">Loading Kathmandu…<br>The first time downloads about 31 MB.</div>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v23</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
 <div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
@@ -108,8 +109,8 @@ let map, me=START, items=[], heading=0, save={total:0,coins:0,owned:{},me:START}
 try{ save=JSON.parse(localStorage.getItem(SLOT))||save; }catch(e){}
 if(demo) save={total:100,coins:20000,owned:{},me:START};
 me=save.me;
-if(!Array.isArray(me)||!me.every(Number.isFinite)) me=[85.3075,27.7032];
-if(Math.hypot((me[0]-85.3075)*MX,(me[1]-27.7043)*MY)<75) me=[85.3075,27.7032];
+if(!Array.isArray(me)||!me.every(Number.isFinite)) me=[85.312982,27.701101];
+if(Math.hypot((me[0]-85.3075)*MX,(me[1]-27.7043)*MY)<140) me=[85.312982,27.701101];
 function persist(){ if(demo) return; save.me=me; try{ localStorage.setItem(SLOT,JSON.stringify(save)); }catch(e){} }
 
 const walker=document.createElement('div');
@@ -741,7 +742,12 @@ function dust(now){
 requestAnimationFrame(dust);
 
 let view=3, goalOn=false;
+let tilt=55;
 function follow(){
+  // look from higher up whenever a building stands between the camera and you
+  const h=heading*Math.PI/180;
+  const hidden=inside<0 && [4,8,12,16,22].some(d=>within([me[0]-d*Math.sin(h)/MX, me[1]-d*Math.cos(h)/MY]));
+  tilt+=((hidden?12:car?50:55)-tilt)*.08;
   if(view===1){
     const a=heading*Math.PI/180, eye=5+level*8;
     const to=[me[0]+22*Math.sin(a)/MX, me[1]+22*Math.cos(a)/MY];
@@ -749,7 +755,7 @@ function follow(){
     map.jumpTo({...o,bearing:heading,padding:{top:0,bottom:0,left:0,right:0}});
   }else{
     const editing=!$('shop').hidden && $('shop').dataset.look==='1';
-    map.jumpTo({center:me,bearing:heading+(editing?180:0),pitch:editing?70:car?52:62,zoom:editing?20.6:car?19.6:inside<0?20.5:20,
+    map.jumpTo({center:me,bearing:heading+(editing?180:0),pitch:editing?70:tilt,zoom:editing?20.6:car?19.6:inside<0?20.5:20,
       padding:{top:editing?0:170,bottom:editing?260:0,left:0,right:0}});
   }
 }
@@ -1039,6 +1045,11 @@ function loop(now){
     if(now>saveAt){ persist(); saveAt=now+3000; }
   }
   if(now>wallsAt){ wallsAt=now+500; loadWalls(); }
+  if(inside>=0){
+    const [,x,y]=LAND[inside], dx=(me[0]-x)*MX, dy=(me[1]-y)*MY;
+    if(Math.abs(dx)>16||dy<-19){ inside=-1; showInside(); $('msg').textContent='You stepped outside.'; }
+    else me=[x+Math.max(-12,Math.min(12,dx))/MX, y+Math.min(9,dy)/MY];
+  }
   walker.classList.toggle('walking',moving);
   marker.setLngLat(me); follow();
   for(const part of [collect,()=>render3d(now),()=>navigate(now),mission]){
@@ -1080,19 +1091,37 @@ function boot(style){
       for(const id of ['pick','throw','hit','climb','jump','enter','nav']) $(id).hidden=true;
       board();
     }
+    setTimeout(function settle(){
+      if(!map.isSourceLoaded('k')) return setTimeout(settle,800);
+      loadWalls();
+      const clear=p=>[[0,0],[7,0],[-7,0],[0,7],[0,-7]].every(([x,y])=>!within([p[0]+x/MX,p[1]+y/MY]));
+      if(job||car||clear(me)) return;
+      roads();
+      const open=[...graph.values()].map(n=>n.p).filter(p=>!blocked(p)).filter((p,i,all)=>clear(p)||!all.some(clear)).sort((a,b)=>dist(me,a)-dist(me,b))[0];
+      if(open){ me=open; cars[0].at=[me[0]+6/MX,me[1]]; }
+    },2500);
     requestAnimationFrame(t=>{last=t; loop(t);});
   },100);
 }
-fetch('kathmandu.pmtiles').then(r=>{if(!r.ok) throw 0; return r.blob();})
-  .then(async b=>{
-    protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([b],'k.pmtiles'))));
-    try{
-      const r=await fetch('kathmandu-buildings.pmtiles');
-      if(r.ok){ protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([await r.blob()],'b.pmtiles')))); overture=true; }
-    }catch(e){}
-    boot(vector);
-  })
-  .catch(()=>boot(online));
+async function download(name){
+  for(let i=0;i<3;i++){
+    try{ const r=await fetch(name); if(r.ok) return await r.blob(); if(r.status===404) break; }catch(e){}
+    await new Promise(done=>setTimeout(done,1500));
+  }
+  return null;
+}
+const source=(blob,name)=>protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],name))));
+(async()=>{
+  const main=await download('kathmandu.pmtiles');
+  if(!main){
+    $('load').innerHTML='<div>The Kathmandu map did not download.<br>Check your internet.<br><br><button onclick="location.reload()">Try again</button></div>';
+    return;
+  }
+  source(main,'k.pmtiles');
+  const extra=await download('kathmandu-buildings.pmtiles');
+  if(extra){ source(extra,'b.pmtiles'); overture=true; }
+  boot(vector); $('load').remove();
+})();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
