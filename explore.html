@@ -65,14 +65,15 @@ footer button{padding:8px 2px;font-size:12px;opacity:.92}
 <body>
 <div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="dof" class="fx"></div><div id="fog" class="fx"></div><canvas id="dust" class="fx"></canvas><div id="edge" class="fx"></div>
 <div id="load" style="position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;background:#27101a;font:700 18px system-ui">Loading Kathmandu…<br>The first time downloads about 31 MB.</div>
-<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v23</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v27</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
 <div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
 <div id="drive" hidden><button id="left">◀</button><button id="right">▶</button><button id="brake">BRAKE</button><button id="gas">GAS</button><button id="exit">Get out</button><div id="kmh"></div></div>
-<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="talk">Talk</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
+<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js"></script>
 <script>
 addEventListener('error',e=>{ const m=document.getElementById('msg'); if(m) m.textContent='Error: '+(e.message||'a game file did not load'); });
@@ -90,8 +91,8 @@ const vector={version:8,sources:{k:{type:'vector',url:'pmtiles://k.pmtiles',attr
   fill('earth','earth','#6f9a4a'),
   fill('land','landuse',['match',['get','kind'],['park','grass','forest','wood','garden','pitch'],'#4f8a3c','#6f9a4a']),
   fill('water','water','#3f8892'),
-  road('path-edge',['path'],'#9b9b93',8), road('minor-edge',['minor_road'],'#b9b6ac',20), road('major-edge',BIG,'#b9b6ac',32),
-  road('path',['path'],'#000000',6), road('minor',['minor_road'],'#000000',15), road('major',BIG,'#000000',25),
+  road('path-edge',['path'],'#9b9b93',8), road('minor-edge',['minor_road'],'#b9b6ac',15), road('major-edge',BIG,'#b9b6ac',26),
+  road('path',['path'],'#000000',6), road('minor',['minor_road'],'#000000',11), road('major',BIG,'#000000',20),
   road('minor-line',['minor_road'],'#ffffff',.5,[6,6]), road('major-line',BIG,'#ffd23f',1,[5,4]),
   {id:'houses',type:'fill-extrusion',source:'k','source-layer':'buildings',paint:{
     'fill-extrusion-color':['interpolate',['linear'],['coalesce',['get','height'],6],3,'#b9674a',12,'#a4533f',30,'#e0c29a'],
@@ -319,7 +320,111 @@ $('pick').onclick=pick; $('throw').onclick=toss;
 let shot=null, drawnAt=0;
 const RAIL=(85.350-85.281)*MX;
 const LAND=[['Dharahara',85.3122,27.7005],['Kathmandu Durbar Square',85.3075,27.7043],['Parliament House',85.3262,27.6991]];
-function landmarks(){
+const EXTRA={palace:[85.31810,27.71476],civil:[85.31300,27.69948],centre:[85.32669,27.70958],swayambhu:[85.29040,27.71490],pashupati:[85.34881,27.71051],park:[85.31520,27.70600],under:[85.28167,27.69332]};
+const VENUES=[
+ // hotels: name, lng, lat, kind, width, depth, floors, wall colour
+ ['Hotel Annapurna',85.31655,27.71110,'hotel',34,20,6,'#e8dcc4'],['Marriott',85.32451,27.71285,'hotel',24,18,10,'#d8cfc0'],['Dwarika\'s',85.34232,27.70516,'hotel',30,20,4,'#a4533a'],
+ ['Hyatt Regency',85.35693,27.72208,'hotel',46,22,5,'#b9705a'],['Dusit Princess',85.32075,27.71943,'hotel',22,18,9,'#cfd6dd'],['The Everest Hotel',85.33384,27.68909,'hotel',30,20,8,'#e3d2b4'],
+ ['Casino Royale Marriott',85.32474,27.71262,'casino'],['Casino Mahjong',85.29044,27.70074,'casino'],['Ncell',85.31436,27.71815,'ncell'],
+ ['Trisara',85.31916,27.71971,'food'],['Jasper',85.31195,27.71417,'food'],['Forest & Plate',85.31096,27.71515,'food'],['Samaya Rooftop',85.31055,27.71438,'food'],['Green Villy',85.30875,27.71651,'food'],['Roadhouse Cafe',85.31033,27.71440,'food'],
+ ['Police Durbar Marg',85.31801,27.71299,'police'],['Police Janasewa',85.30890,27.70221,'police'],['Police Range',85.31967,27.69645,'police'],['Police Maharajgunj',85.33855,27.73948,'police'],['Police Circle',85.30399,27.70899,'police'],
+ ['French Embassy',85.31943,27.72009,'embassy','#0b3d91','#d7263d'],['Indian Embassy',85.31788,27.72149,'embassy','#ff9933','#138808'],['Japanese Embassy',85.32372,27.72775,'embassy','#ffffff','#bc002d'],['UAE Embassy',85.32319,27.72692,'embassy','#00732f','#d7263d'],['US Embassy',85.33553,27.73800,'embassy','#3c3b6e','#b22234'],
+ ['Skywalk Tower',85.31879,27.70815,'tower'],['Thamel',85.31060,27.71360,'gate'],
+ // footbridges: the last number is the direction of the road underneath
+ ['Baneshwor Bridge',85.33501,27.68841,'bridge',104],['Jamal Bridge',85.31466,27.70876,'bridge',137],['Pulchowk Bridge',85.31624,27.67756,'bridge',177],['Koteshwor Bridge',85.34777,27.67766,'bridge',55],['Balkumari Bridge',85.33879,27.67061,'bridge',59]];
+const CLEAR={hotel:26,casino:16,ncell:20,food:10,police:12,embassy:24,tower:10};
+function venues(rect,round){
+  for(const [name,lng,lat,kind,a,b,c,d] of VENUES){
+    const o=[lng,lat];
+    if(kind==='hotel'){
+      const w=a,dp=b,floors=c,wall=d;
+      for(let i=0;i<floors;i++){ rect(o,0,0,w,dp,i*3.2,i*3.2+1,wall); rect(o,0,0,w-.6,dp-.6,i*3.2+1,i*3.2+2.6,'#3f5f7a'); rect(o,0,0,w,dp,i*3.2+2.6,i*3.2+3.2,wall); }
+      rect(o,0,0,w+1,dp+1,floors*3.2,floors*3.2+1,'#7a4a36'); rect(o,0,-dp/2-3,10,6,3.4,4,'#8e1b32'); for(const x of [-4.5,4.5]) rect(o,x,-dp/2-5.5,.6,.6,0,3.4,'#d9a520');
+    }else if(kind==='casino'){
+      rect(o,0,0,20,14,0,9,'#3a1650'); for(const z of [3,6,9]) rect(o,0,0,20.6,14.6,z,z+.5,'#ffd23f'); for(let x=-8;x<=8;x+=4) rect(o,x,-7.4,1,.4,.5,8,'#ff3b8d'); rect(o,0,0,8,5,9.5,12,'#d7263d');
+    }else if(kind==='ncell'){
+      for(let i=0;i<7;i++){ rect(o,0,0,28,18,i*3.5,i*3.5+2.7,'#7b2d8e'); rect(o,0,0,28.4,18.4,i*3.5+2.7,i*3.5+3.5,'#f1eef4'); } rect(o,-6,0,8,8,24.5,29,'#7b2d8e'); rect(o,-6,0,5,5,29,31,'#f5a800');
+    }else if(kind==='food'){
+      rect(o,0,0,12,10,0,3.2,'#c98b52'); rect(o,0,-5.6,12.6,2,2.6,3,'#8e1b32'); rect(o,0,0,12.5,10.5,3.2,3.6,'#6b431f'); rect(o,0,1,10,7,3.6,6.4,'#e6d3b0'); rect(o,0,1,11,8,6.4,7,'#3d7a4a');
+      for(const x of [-3.5,3.5]){ rect(o,x,-3.8,.2,.2,3.6,5.6,'#555555'); round([o[0]+x/MX,o[1]-3.8/MY],1.5,5.6,5.9,'#e8a53a'); }
+    }else if(kind==='police'){
+      rect(o,0,0,16,11,0,7,'#f2f2f0'); rect(o,0,0,16.4,11.4,2.4,3.4,'#1f3a93'); rect(o,0,0,17,12,7,7.8,'#1f3a93'); rect(o,-1,0,1.4,1,7.8,8.8,'#d7263d'); rect(o,1,0,1.4,1,7.8,8.8,'#2a6df4');
+    }else if(kind==='embassy'){
+      for(const [x,y,w,h] of [[0,18,36,1],[-18,0,1,36],[18,0,1,36],[-11,-18,14,1],[11,-18,14,1]]) rect(o,x,y,w,h,0,3,'#b9b2a4');
+      rect(o,0,4,20,12,0,8,'#d9cbb0'); rect(o,0,4,21,13,8,9,'#7a4a36'); rect(o,10,-11,.4,.4,0,12,'#dddddd'); rect(o,12,-11,3.6,.2,10.8,12,a); rect(o,12,-11,3.6,.2,9.6,10.8,b);
+    }else if(kind==='tower'){
+      round(o,5,0,4,'#b9c0c8'); round(o,2.2,4,70,'#d8dde3'); round(o,7,70,71,'#2b5d7d'); round(o,6,71,75,'#9fd3e6'); round(o,7.5,75,76,'#2b5d7d'); round(o,.6,76,92,'#c0392b');
+    }else if(kind==='gate'){
+      for(const x of [-6,6]) rect(o,x,0,1.4,1.4,0,8,'#a4533a'); rect(o,0,0,15,1.6,6.6,8.4,'#7a2a2a'); rect(o,0,0,16,2.4,8.4,9,'#d9a520');
+      ['#2a6df4','#f2f2f0','#d7263d','#2f8f4e','#ffd23f'].forEach((flag,i)=>rect(o,-4+i*2,0,1.2,.2,5.4,6.4,flag));
+    }else{
+      const road=a*Math.PI/180, across=road+Math.PI/2;
+      // f = metres across the road, r = metres along it
+      const part=(f,r,len,wid,bottom,top,colour)=>{
+        const ring=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{ const u=f+i*len/2, v=r+j*wid/2; return [lng+(u*Math.sin(across)+v*Math.sin(road))/MX, lat+(u*Math.cos(across)+v*Math.cos(road))/MY]; });
+        EXTRA.slabs.push({type:'Feature',properties:{b:bottom,h:top,c:colour},geometry:{type:'Polygon',coordinates:[[...ring,ring[0]]]}});
+      };
+      part(0,0,26,3.4,6.6,7.2,'#3f6f8f');
+      for(const side of [-1.6,1.6]) part(0,side,26,.2,8,8.4,'#e8e8e8');
+      for(const end of [-12.5,12.5]){ part(end,0,1,3,0,6.6,'#8a8a86'); for(let i=0;i<8;i++) part(end,2.2+i*1.2,2.4,1.2,0,6.6-i*.8,'#a9a9a4'); }
+    }
+  }
+}
+function extras(rect,round){
+  const {palace,civil,centre,swayambhu,pashupati,park,under}=EXTRA;
+
+  // Narayanhiti Palace: pale pink wings, columned front and the tall pointed tower
+  if(!models.narayanhiti){
+    for(const x of [-24,24]){ rect(palace,x,0,28,18,0,11,'#e7c9bd'); rect(palace,x,0,28.5,18.5,4,6,'#8d6a66'); rect(palace,x,0,30,20,11,12.2,'#b98b83'); }
+    rect(palace,0,0,20,22,0,16,'#ecd3c6'); for(let x=-8;x<=8;x+=4) rect(palace,x,-12,1.2,1.2,0,12,'#fbf3ea'); rect(palace,0,-12,20,3,12,13.5,'#fbf3ea');
+    for(let i=0,z=16;i<7;i++,z+=4) rect(palace,0,2,9-i,9-i,z,z+4,i%2?'#d9a896':'#ecd3c6');
+    rect(palace,0,2,1,1,44,50,'#d9a520');
+  }
+
+  // Civil Mall and City Centre: glass floors between pale bands
+  for(const [o,w,d,floors,glass,band] of [[civil,34,26,9,'#4d7ea8','#d9dde2'],[centre,40,30,8,'#5b8f9e','#c9735a']]){
+    for(let i=0;i<floors;i++){ rect(o,0,0,w,d,i*3.4,i*3.4+2.6,glass); rect(o,0,0,w+1,d+1,i*3.4+2.6,i*3.4+3.4,band); }
+    rect(o,0,0,w*.4,d*.4,floors*3.4,floors*3.4+4,band);
+  }
+
+  // Swayambhunath: white dome, gilded harmika with painted eyes and thirteen rings
+  [[17,0,3],[15,3,6],[12.5,6,8.5],[9,8.5,10.5]].forEach(([r,b,h])=>round(swayambhu,r,b,h,'#f4f1ea'));
+  rect(swayambhu,0,0,9,9,10.5,16,'#d9a520');
+  for(const x of [-2,2]) for(const y of [-4.55,4.55]){ rect(swayambhu,x,y,2,.3,13.4,14.6,'#f8f8f8'); rect(swayambhu,x,y,.8,.5,13.4,14.6,'#1b3a8a'); }
+  for(let i=0;i<13;i++) round(swayambhu,4.4-i*.27,16+i*1.1,16.8+i*1.1,'#c8951c');
+  round(swayambhu,2,30.3,32,'#d9a520'); rect(swayambhu,0,0,.5,.5,32,36,'#d9a520');
+
+  // Pashupatinath: two-tiered golden pagoda on a brick base
+  rect(pashupati,0,0,30,30,0,1.5,'#b9805f');
+  rect(pashupati,0,0,13,13,1.5,9,'#8a3f2a'); for(const y of [-6.6,6.6]) rect(pashupati,0,y,3,.3,1.5,6,'#c9ccd1');
+  rect(pashupati,0,0,20,20,9,10,'#c8951c'); rect(pashupati,0,0,15,15,10,11,'#d9a520');
+  rect(pashupati,0,0,8,8,11,16,'#8a3f2a'); rect(pashupati,0,0,14,14,16,17,'#c8951c'); rect(pashupati,0,0,9,9,17,18.5,'#d9a520');
+  rect(pashupati,0,0,2,2,18.5,21,'#e9bc3a'); rect(pashupati,0,0,.4,.4,21,24,'#e9bc3a');
+
+  // Ratna Park: lawn, fence, fountain and trees
+  rect(park,0,0,70,90,0,.15,'#4f9a43');
+  for(const x of [-35,35]) rect(park,x,0,.5,90,.15,1.1,'#2f3b33');
+  round(park,7,.15,1,'#cfc9bb'); round(park,5.5,1,1.15,'#5aa7c7'); round(park,.8,1,5,'#e9f6fb');
+  for(const x of [-24,24]) for(let y=-33;y<=33;y+=22){ round([park[0]+x/MX,park[1]+y/MY],.6,0,3.5,'#6b431f'); round([park[0]+x/MX,park[1]+y/MY],3.6,3.5,6,'#2f7a35'); round([park[0]+x/MX,park[1]+y/MY],2.4,6,8,'#3b8f3f'); }
+
+  // Kalanki underpass: the crossing road on a bridge, so the Ring Road runs beneath it
+  const a=77*Math.PI/180;
+  const deck=(along,side,length,width,b,h,c)=>{
+    const pts=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{
+      const f=along+i*length/2, r=side+j*width/2;
+      return [(f*Math.sin(a)+r*Math.cos(a))/MX*1, (f*Math.cos(a)-r*Math.sin(a))/MY];
+    });
+    const xs=pts.map(p=>p[0]), ys=pts.map(p=>p[1]);
+    return [pts.map(([x,y])=>[under[0]+x,under[1]+y]),b,h,c];
+  };
+  const slab=(...args)=>{ const [ring,b,h,c]=deck(...args); EXTRA.slabs.push({type:'Feature',properties:{b,h,c},geometry:{type:'Polygon',coordinates:[[...ring,ring[0]]]}}); };
+  EXTRA.slabs=[];
+  venues(rect,round);
+  slab(0,0,64,24,8,9.2,'#9a9a96'); slab(0,0,64,18,9.2,9.4,'#151515');
+  for(const side of [-11.5,11.5]) slab(0,side,64,1,9.2,10.6,'#d8d4c8');
+  for(const along of [-29,29]) for(const side of [-9,9]) slab(along,side,3,3,0,8,'#8a8a86');
+}
+function landmarks(all){
   const out=[];
   const poly=(pts,b,h,c)=>out.push({type:'Feature',properties:{b,h,c},geometry:{type:'Polygon',coordinates:[[...pts,pts[0]]]}});
   const rect=(o,x,y,w,d,b,h,c)=>poly([[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>[o[0]+(x+i*w/2)/MX, o[1]+(y+j*d/2)/MY]),b,h,c);
@@ -328,14 +433,18 @@ function landmarks(){
   if(inside>=0){ interior(inside,rect); return {type:'FeatureCollection',features:out}; }
 
   // Dharahara: white tower with window bands, viewing balcony and gilded top
+  // (block versions are drawn only until a real model file has loaded; walls always use them)
   const d=LAND[0].slice(1);
+  if(all||!models.dharahara){
   round(d,9,0,4,'#c9b8a0');
   for(let z=4;z<58;z+=6){ round(d,4.5,z,z+4.5,'#f5f2ea'); round(d,4.3,z+4.5,z+6,'#6d7a86'); }
   round(d,6.5,58,59.5,'#d8d2c4'); round(d,4,59.5,64,'#f5f2ea'); round(d,4.8,64,66,'#e8e3d6');
   round(d,3,66,69,'#f5f2ea'); round(d,1.6,69,72,'#d9a520'); round(d,.4,72,78,'#d9a520');
 
+  }
   // Durbar Square: tiered pagoda temples on stepped brick plinths
   const k=LAND[1].slice(1);
+  if(all||!models.durbar){
   rect(k,0,0,95,80,0,.5,'#b98a6a');
   for(const [x,y,size,tiers,steps] of [[-25,15,16,3,5],[18,20,12,2,3],[5,-18,14,3,4],[30,-12,9,2,2],[-28,-22,11,2,2]]){
     let z=.5;
@@ -348,8 +457,10 @@ function landmarks(){
     rect(k,x,y,2,2,z,z+2,'#d9a520'); rect(k,x,y,.6,.6,z+2,z+4,'#d9a520');
   }
 
+  }
   // Parliament House: brick wings with tiled roofs around a taller entrance
   const p=LAND[2].slice(1);
+  if(all||!models.parliament){
   rect(p,0,0,90,45,0,1.5,'#cfc6b6');
   for(const [x,w,h] of [[-31,26,14],[31,26,14],[0,34,20]]){
     rect(p,x,0,w,24,1.5,h,'#a4533a');
@@ -358,6 +469,10 @@ function landmarks(){
   }
   for(let x=-12;x<=12;x+=6) rect(p,x,-14,1.4,1.4,1.5,10,'#e9e2d2');
   rect(p,0,-14,28,4,10,11.5,'#e9e2d2');
+
+  }
+  extras(rect,round);
+  out.push(...EXTRA.slabs);
 
   // elevated railway
   for(let x=0;x<=RAIL;x+=80) rect([85.281,27.695],x,0,3,3,0,8,'#8d8d8d');
@@ -390,10 +505,7 @@ function render3d(now){
     if(n.prev && dist(n.prev,n.at)>.02) n.face=Math.atan2((n.at[0]-n.prev[0])*MX,(n.at[1]-n.prev[1])*MY);
     n.prev=n.at;
     n.shirt??=['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][i%4];
-    if(inside<0){
-      const look={...(n.look||{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.shirt}),shirt:n.angry?'#ff2a1f':(n.look?.shirt||n.shirt)};
-      human(n.at,n.face||0,look,n.age||30,true,0,i+1);
-    }
+    if(inside<0) human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.angry?'#ff2a1f':n.shirt},30,true,0,i+1);
   });
   cars.forEach(c=>vehicle(c.at,1.2,c.icon,c));
   litter.forEach(i=>item(i.at,i.type,0));
@@ -426,6 +538,7 @@ function placeSigns(){
   cars.forEach(c=>{ if(dist(me,c.at)<60) sign(c,c.at,44,c.open?'🔑 KEY IN':'🔒 LOCKED'); });
   for(const name of Object.keys(save.owned)){ const [,x,y]=AREAS.find(a=>a[0]===name); sign(name,[x,y],50,name); }
   for(const [name,x,y] of PLACES) if(dist(me,[x,y])<900) sign('place '+name,[x,y],60,name);
+  for(const [name,x,y] of VENUES) if(dist(me,[x,y])<160) sign('venue '+name,[x,y],46,name);
   signs.forEach((m,k)=>{ if(!m.used){ m.remove(); signs.delete(k); } });
 }
 
@@ -556,7 +669,7 @@ function realBuildings(){
   const gid=['to-string',['get','id']];
   const n=overture?['+',['index-of','a',gid],['index-of','3',gid],2]:id;
   const pick=values=>['match',['%',n,6],0,values[0],1,values[1],2,values[2],3,values[3],4,values[4],values[5]];
-  const height=['case',['==',['%',n,61],7],['+',300,['*',['%',n,4],100]],['coalesce',['get','height'],['case',['has','num_floors'],['*',['to-number',['get','num_floors']],3],['+',7,['*',['%',n,4],2]]],['+',7,['*',['%',n,4],2]]]];
+  const height=['min',30,['coalesce',['get','height'],['case',['has','num_floors'],['*',['to-number',['get','num_floors']],3],['+',7,['*',['%',n,4],2]]]]];
   map.setPaintProperty('houses','fill-extrusion-height',height);
   map.setPaintProperty('houses','fill-extrusion-opacity',1);
   map.setPaintProperty('houses','fill-extrusion-pattern',['case',['==',['%',n,17],3],pick(styles.map((_,i)=>'sign'+i)),pick(styles.map((_,i)=>'wall'+i))]);
@@ -628,30 +741,6 @@ function makeHuman(look,age){
   for(const x of [-.38,.38]) add(head,ball(H*.11),'#1b120e',x*H,H*.94,H*.1);
   add(head,ball(H*.17),look.skin,0,H,-H*.18);
   add(head,new THREE.BoxGeometry(H*.55,H*.08,H*.09),'#8a3f38',0,H*.92,-H*.52);
-  // Small facial and clothing details make the three prototype residents easier to read at street level.
-  for(const side of [-1,1]){
-    add(head,ball(H*.12),look.skin,side*H*.98,0,-H*.02); // ears
-    add(head,new THREE.BoxGeometry(H*.3,H*.045,H*.035),hair,side*H*.38,H*1.08,H*.12); // brows
-  }
-  add(head,new THREE.ConeGeometry(H*.12,H*.28,8),look.skin,0,H*.08,-H*.34).rotation.x=Math.PI/2; // nose
-  // shirt collar and front buttons
-  add(body,new THREE.BoxGeometry(.16,.035,.12),look.collar||'#e5d8c4',0,.015,T*.88);
-  for(let z=T*.28;z<T*.78;z+=T*.22) add(body,new THREE.SphereGeometry(.012,6,5),look.buttons||'#e7d6a8',0,.115,z);
-  // hands and shoes
-  arms.forEach((pair,i)=>add(pair[1],ball(.065),look.skin,0,0,-T*.58));
-  legs.forEach((pair,i)=>add(pair[1],new THREE.BoxGeometry(.13,.25,.09),look.shoes||'#29221e',0,.07,-L_*.48));
-  if(look.backpack){
-    add(body,new THREE.BoxGeometry(.32,.15,.42),look.bag||'#8b3d2e',0,-.17,T*.55);
-    add(body,new THREE.BoxGeometry(.36,.17,.07),look.bag||'#8b3d2e',0,-.18,T*.34);
-  }
-  if(look.apron){
-    add(body,new THREE.BoxGeometry(.28,.035,T*.64),look.apron,0,.12,T*.46);
-    add(body,new THREE.BoxGeometry(.34,.045,.08),look.apron,0,.13,T*.72);
-  }
-  if(look.style==='topi'){
-    add(head,new THREE.CylinderGeometry(H*.65,H*.78,H*.42,12),look.hat||'#282d43',0,0,H*.95);
-    add(head,new THREE.CylinderGeometry(H*.78,H*.78,H*.08,12),look.hat||'#282d43',0,0,H*.76);
-  }
   if(age>=50) add(head,ball(H*(.35+old*.3)),look.skin,0,-H*.1,H*1.05).scale.z=.4;
   if(age>=65) add(g,new THREE.CylinderGeometry(.025,.025,L_+.1,8),'#6b431f',.42*W,.25,(L_+.1)/2).rotation.x=Math.PI/2;
   add(g,new THREE.PlaneGeometry(.9,.9),'#000000',0,0,.02).material=new THREE.MeshBasicMaterial({map:shade,transparent:true,depthWrite:false});
@@ -693,29 +782,24 @@ const peopleLayer={id:'people',type:'custom',renderingMode:'3d',
   onAdd(m,gl){
     origin=maplibregl.MercatorCoordinate.fromLngLat(START); unit=origin.meterInMercatorCoordinateUnits();
     this.camera=new THREE.Camera();
-    // MapLibre owns this WebGL context. Keep the Three.js layer lightweight:
-    // PMREM environment conversion was expensive on mobile and could trigger
-    // GPU/context failure after extended driving.
-    this.renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:false});
+    this.renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
     this.renderer.autoClear=false;
-    this.renderer.setPixelRatio(1);
     this.renderer.resetState();
-    scene.environment=null;
+    const pm=new THREE.PMREMGenerator(this.renderer);
+    scene.environment=pm.fromEquirectangular(skyTexture()).texture; pm.dispose();
+    this.renderer.resetState();
   },
   render(gl,matrix){
-    if(!this.renderer || gl.isContextLost && gl.isContextLost()) return;
-    try{
-      const place=new THREE.Matrix4().makeTranslation(origin.x,origin.y,origin.z).scale(new THREE.Vector3(unit,-unit,unit));
-      this.camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(place);
-      this.renderer.resetState(); this.renderer.render(scene,this.camera);
-      const me3=people.get(0);
-      if(me3 && me3.g.visible){
-        const shown=[...people.values()].filter(p=>p!==me3 && p.g.visible);
-        shown.forEach(p=>p.g.visible=false);
-        this.renderer.clearDepth(); this.renderer.render(scene,this.camera);
-        shown.forEach(p=>p.g.visible=true);
-      }
-    }catch(e){ console.warn('3D layer render skipped:',e); }
+    const place=new THREE.Matrix4().makeTranslation(origin.x,origin.y,origin.z).scale(new THREE.Vector3(unit,-unit,unit));
+    this.camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(place);
+    this.renderer.resetState(); this.renderer.render(scene,this.camera);
+    const me3=people.get(0);
+    if(me3 && me3.g.visible){
+      const shown=scene.children.filter(o=>o!==me3.g && !o.isLight && o.visible);
+      shown.forEach(o=>o.visible=false);
+      this.renderer.clearDepth(); this.renderer.render(scene,this.camera);
+      shown.forEach(o=>o.visible=true);
+    }
   }
 };
 
@@ -759,10 +843,9 @@ function enter(){
 $('enter').onclick=enter;
 $('jobs').onclick=()=>board();
 
-const motes=Array.from({length:28},()=>({x:Math.random(),y:Math.random(),r:.5+Math.random()*1.8,v:.01+Math.random()*.02}));
+const motes=Array.from({length:60},()=>({x:Math.random(),y:Math.random(),r:.5+Math.random()*1.8,v:.01+Math.random()*.02}));
 let moteAt=0;
 function dust(now){
-  if(document.hidden){ requestAnimationFrame(dust); return; }
   const cv=$('dust'), c=cv.getContext('2d'), dt=Math.min(.05,(now-moteAt)/1000); moteAt=now;
   if(cv.width!==innerWidth){ cv.width=innerWidth; cv.height=innerHeight; }
   c.clearRect(0,0,cv.width,cv.height); c.fillStyle='rgba(255,232,180,.55)';
@@ -797,7 +880,7 @@ $('view').onclick=()=>{ view=view===3?1:3; $('view').textContent=view===3?'1st p
 const GOODS=['Rice sacks','Vegetables','Bricks','Parcels','School books','Furniture','Medicine','Passengers'];
 const RIDES=[['🚚','Truck'],['🚌','Bus'],['🚗','Car'],['🛺','Auto rickshaw'],['🏍️','Bike']];
 let job=null;
-const PLACES=[['Dharahara',85.3122,27.6999],['Thamel',85.3105,27.7154],['Asan',85.3122,27.7075],['Indra Chowk',85.3096,27.7055],['New Road',85.3120,27.7035],['Ratna Park',85.3152,27.7060],['Tundikhel',85.3162,27.7015],['Putalisadak',85.3222,27.7058],['Bagbazar',85.3188,27.7062],['Maitighar',85.3222,27.6943],['Tripureshwor',85.3142,27.6940],['Kalimati',85.2990,27.6985],['Kalanki',85.2810,27.6935],['Swayambhunath',85.2904,27.7149],['Sorhakhutte',85.3085,27.7198],['Balaju',85.3035,27.7272],['Gongabu Bus Park',85.3148,27.7348],['Lazimpat',85.3200,27.7220],['Narayanhiti Museum',85.3182,27.7150],['Dillibazar',85.3272,27.7052],['Gaushala',85.3440,27.7072],['Pashupatinath',85.3486,27.7104],['Chabahil',85.3460,27.7170],['New Baneshwor',85.3420,27.6915],['Tinkune',85.3480,27.6860],['Koteshwor',85.3492,27.6780],['Pulchowk',85.3170,27.6780],['Jawalakhel',85.3140,27.6730],['Patan Durbar Square',85.3253,27.6727]];
+const PLACES=[['Dharahara',85.3122,27.6999],['Civil Mall',85.3130,27.6991],['City Centre',85.3267,27.7091],['Kalanki Underpass',85.2817,27.6933],['Thamel',85.3105,27.7154],['Asan',85.3122,27.7075],['Indra Chowk',85.3096,27.7055],['New Road',85.3120,27.7035],['Ratna Park',85.3152,27.7060],['Tundikhel',85.3162,27.7015],['Putalisadak',85.3222,27.7058],['Bagbazar',85.3188,27.7062],['Maitighar',85.3222,27.6943],['Tripureshwor',85.3142,27.6940],['Kalimati',85.2990,27.6985],['Kalanki',85.2810,27.6935],['Swayambhunath',85.2904,27.7149],['Sorhakhutte',85.3085,27.7198],['Balaju',85.3035,27.7272],['Gongabu Bus Park',85.3148,27.7348],['Lazimpat',85.3200,27.7220],['Narayanhiti Museum',85.3182,27.7150],['Dillibazar',85.3272,27.7052],['Gaushala',85.3440,27.7072],['Pashupatinath',85.3486,27.7104],['Chabahil',85.3460,27.7170],['New Baneshwor',85.3420,27.6915],['Tinkune',85.3480,27.6860],['Koteshwor',85.3492,27.6780],['Pulchowk',85.3170,27.6780],['Jawalakhel',85.3140,27.6730],['Patan Durbar Square',85.3253,27.6727]];
 const spots=()=>PLACES.map(([name,x,y])=>({name,at:[x,y]}));
 function offer(){
   const any=list=>list[Math.floor(Math.random()*list.length)], places=spots();
@@ -825,9 +908,21 @@ function accept(m){
   if(car){ car.marker.remove(); car=null; }
   level=0; job={...m,loaded:false}; npcs.forEach(n=>n.angry=0); save.life=100;
   if(m.first){ me=[m.from.at[0]+20/MX, m.from.at[1]-10/MY]; heading=270; walls=[]; wallsAt=0; }
+  parkOnRoad(m);
   car={icon:m.icon,open:true,at:me,marker:new maplibregl.Marker({element:document.createElement('div')}).setLngLat(me)};
   goalOn=true; routeAt=0; drawn=''; dress(); $('shop').hidden=true;
   $('msg').textContent=`Drive your ${m.ride} to ${m.from.name} to load ${m.goods.toLowerCase()}.`;
+}
+// put the mission vehicle on a road, facing along it toward the destination
+function parkOnRoad(m){
+  if(dist(me,m.from.at)>400) return;
+  roads(); loadWalls();
+  const spot=[...graph.values()].filter(n=>dist(n.p,m.from.at)<60&&!blocked(n.p)&&n.next.size).sort((a,b)=>dist(a.p,m.from.at)-dist(b.p,m.from.at))[0];
+  if(!spot) return;
+  me=spot.p;
+  const bearing=p=>Math.atan2((p[0]-me[0])*MX,(p[1]-me[1])*MY)*180/Math.PI;
+  const want=bearing(m.to.at), off=p=>Math.abs(((bearing(p)-want+540)%360)-180);
+  heading=bearing([...spot.next].map(k=>graph.get(k).p).sort((a,b)=>off(a)-off(b))[0]);
 }
 function mission(){
   if(!job || !car || car.icon!==job.icon) return;
@@ -854,14 +949,67 @@ function seeThrough(){
 
 let overture=false;
 
-let act=null, walls=[], wallsAt=0;
+let act=null, walls=[], wallsAt=0, clearAt=0;
 const doing=type=>act={type,t:performance.now()};
+const onRoad=new Set();
+const polygons=g=>g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+function clearRoads(){
+  if(inside>=0||!map.getLayer('roofs')) return;
+  const src=overture?['b','building']:['k','buildings'], cell=.0004, grid=new Map();
+  const near=p=>dist(me,p)<320;
+  for(const f of map.querySourceFeatures(src[0],{sourceLayer:src[1]})){
+    if(f.id===undefined||onRoad.has(f.id)) continue;
+    for(const [ring] of polygons(f.geometry)){
+      if(!near(ring[0])) continue;
+      const xs=ring.map(p=>p[0]), ys=ring.map(p=>p[1]);
+      for(let i=Math.floor(Math.min(...xs)/cell);i<=Math.floor(Math.max(...xs)/cell);i++)
+        for(let j=Math.floor(Math.min(...ys)/cell);j<=Math.floor(Math.max(...ys)/cell);j++){
+          const k=i+','+j; if(!grid.has(k)) grid.set(k,[]); grid.get(k).push({id:f.id,ring});
+        }
+    }
+  }
+  const before=onRoad.size;
+  for(const f of map.querySourceFeatures('k',{sourceLayer:'roads'})){
+    const kind=f.properties.kind, half=BIG.includes(kind)?6.5:kind==='minor_road'?3.5:0;
+    if(!half) continue;
+    const lines=f.geometry.type==='LineString'?[f.geometry.coordinates]:f.geometry.type==='MultiLineString'?f.geometry.coordinates:[];
+    for(const line of lines) for(let i=1;i<line.length;i++){
+      const a=line[i-1], b=line[i];
+      if(!near(a)&&!near(b)) continue;
+      const dx=(b[0]-a[0])*MX, dy=(b[1]-a[1])*MY, len=Math.hypot(dx,dy)||1, steps=Math.ceil(len/3);
+      for(let n=0;n<=steps;n++) for(const side of [-half,0,half]){
+        const p=[a[0]+(dx*n/steps-dy/len*side)/MX, a[1]+(dy*n/steps+dx/len*side)/MY];
+        for(const h of grid.get(Math.floor(p[0]/cell)+','+Math.floor(p[1]/cell))||[])
+          if(!onRoad.has(h.id) && inRing(p,h.ring)) onRoad.add(h.id);
+      }
+    }
+  }
+  // keep ordinary houses off the monuments
+  [[...LAND[0].slice(1),20],[...LAND[1].slice(1),48],[...LAND[2].slice(1),45],[...EXTRA.palace,45],[...EXTRA.civil,24],[...EXTRA.centre,28],[...EXTRA.swayambhu,26],[...EXTRA.pashupati,24],[...EXTRA.park,48],[...EXTRA.under,34],...VENUES.filter(v=>CLEAR[v[3]]).map(v=>[v[1],v[2],CLEAR[v[3]]])].forEach(([x,y,r])=>{
+    for(let e=-r;e<=r;e+=4) for(let n=-r;n<=r;n+=4){
+      const p=[x+e/MX,y+n/MY];
+      for(const h of grid.get(Math.floor(p[0]/cell)+','+Math.floor(p[1]/cell))||[]) if(!onRoad.has(h.id)&&inRing(p,h.ring)) onRoad.add(h.id);
+    }
+  });
+  if(onRoad.size===before) return;
+  const keep=['!',['in',['id'],['literal',[...onRoad]]]];
+  map.setFilter('houses',keep); map.setFilter('roofs',keep);
+  wallsAt=0;
+}
+function inRing([x,y],ring){
+  let odd=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+    const [ax,ay]=ring[i], [bx,by]=ring[j];
+    if((ay>y)!==(by>y) && x<(bx-ax)*(y-ay)/(by-ay)+ax) odd=!odd;
+  }
+  return odd;
+}
 function loadWalls(){
   const src=overture?['b','building']:['k','buildings'];
   const found=map.getSource(src[0])?map.querySourceFeatures(src[0],{sourceLayer:src[1]}):[];
-  const solid=landmarks().features.filter(f=>f.properties.b<3&&f.properties.h>1.5&&f.properties.h-f.properties.b>.5);
+  const solid=landmarks(true).features.filter(f=>f.properties.b<3&&f.properties.h>1.5&&f.properties.h-f.properties.b>.5);
   walls=[];
-  for(const f of [...found,...solid]){
+  for(const f of [...found.filter(f=>!onRoad.has(f.id)),...solid]){
     const g=f.geometry, polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
     for(const [ring] of polys){
       const xs=ring.map(p=>p[0]), ys=ring.map(p=>p[1]), box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
@@ -870,7 +1018,7 @@ function loadWalls(){
   }
 }
 function blocked(p){
-  const r=car?2.8:1.4;
+  const r=car?1.8:1.4;
   return [[0,0],[r,0],[-r,0],[0,r],[0,-r]].some(([x,y])=>within([p[0]+x/MX,p[1]+y/MY]));
 }
 function within([x,y]){
@@ -986,31 +1134,29 @@ function vehicle(at,dir,icon,key){
   v.g.rotation.z=-dir;
 }
 
-const NPC_PROFILES=[
-  {name:'Ramesh dai · tea seller',age:42,look:{head:10,width:25,torso:29,legs:23,skin:'#b98260',hair:'#241812',shirt:'#34735a',pants:'#34313a',shoes:'#29221e',style:'cap',collar:'#e5cda5',apron:'#a34c32'},lines:['Namaste! Chiya khane ho?','Dharahara tira aaja dherai manche aako chha.','Kathmandu ko bihana chiya bina chaldaina!']},
-  {name:'Aastha · college student',age:20,look:{head:10,width:22,torso:26,legs:22,skin:'#d0a07a',hair:'#211713',shirt:'#315b9a',pants:'#252b36',shoes:'#ece8df',style:'long',backpack:true,bag:'#8d3e37'},lines:['Hi! College jana dhilo bhairachha.','Yo area ma ramro photo spot chha ni.','Traffic chai Kathmandu ko sabai bhanda thulo problem!']},
-  {name:'Hari bahadur · retired teacher',age:66,look:{head:10,width:25,torso:28,legs:21,skin:'#b98260',hair:'#d7d0c2',shirt:'#754a37',pants:'#4b4035',shoes:'#302820',style:'topi',hat:'#30364b',collar:'#e6dfcc'},lines:['Namaste babu. Yo sahar dherai badliyeko chha.','Dharahara hamro saharko chinari ho.','Bistarai hidnus hai, bato herera.']}
-];
-let npcSerial=0;
+// real 3D models: drop the .glb file next to the game and it replaces the block version
+const models={};
+const MODELS=[['dharahara',85.3122,27.7005,72],['durbar',85.3075,27.7043,30],['parliament',85.3262,27.6991,28],['narayanhiti',85.3182,27.7150,45]];
+function loadModels(){
+  for(const [name,lng,lat,height] of MODELS) new THREE.GLTFLoader().load(name+'.glb',file=>{
+    const model=file.scene, holder=new THREE.Group();
+    model.rotation.x=Math.PI/2; holder.add(model);
+    const box=new THREE.Box3().setFromObject(holder), size=box.getSize(new THREE.Vector3()), mid=box.getCenter(new THREE.Vector3());
+    const k=height/(size.z||1);
+    holder.scale.setScalar(k);
+    holder.position.set((lng-START[0])*MX-mid.x*k,(lat-START[1])*MY-mid.y*k,-box.min.z*k);
+    scene.add(holder); models[name]=holder;
+    map.getSource('landmarks')?.setData(landmarks()); map.triggerRepaint();
+  },undefined,()=>{});
+}
+
 function person(){
-  const profile=NPC_PROFILES[npcSerial++%NPC_PROFILES.length];
   const a=Math.random()*2*Math.PI, d=15+Math.random()*70;
   const at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
   const el=document.createElement('div'); el.className='walker npc walking';
   el.innerHTML=WALKER.replace('#c22f45',['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][Math.floor(Math.random()*4)]);
-  return {at,dir:a,type:['flee','flee','fight','fight','deadly'][Math.floor(Math.random()*5)],angry:0,wait:0,el,profile,age:profile.age,look:profile.look,line:0,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
+  return {at,dir:a,type:['flee','flee','fight','fight','deadly'][Math.floor(Math.random()*5)],angry:0,wait:0,el,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
 }
-function talk(){
-  if(car||level||inside>=0){ $('msg').textContent='Get out and stand near someone to talk.'; return; }
-  const n=npcs.filter(x=>x.profile).sort((a,b)=>dist(me,a.at)-dist(me,b.at))[0];
-  if(!n||dist(me,n.at)>22){ $('msg').textContent='Walk closer to a person first.'; return; }
-  const p=n.profile, line=p.lines[n.line++%p.lines.length];
-  $('msg').textContent=p.name+': “'+line+'”';
-  n.face=Math.atan2((me[0]-n.at[0])*MX,(me[1]-n.at[1])*MY);
-  n.wait=2;
-  sound(520,.07,.12,0,'sine',660);
-}
-$('talk').onclick=talk;
 function hurt(n){
   save.life=Math.max(0,save.life-n); sound(160,.2,.4,0,'square',60); navigator.vibrate?.(150);
 }
@@ -1095,6 +1241,7 @@ function loop(now){
     if(moving && now>stepAt){ car?sound(90,.25,.12,0,'sawtooth',100+Math.abs(speed)*3):footstep(); stepAt=now+(car?220:300); }
     if(now>saveAt){ persist(); saveAt=now+3000; }
   }
+  if(now>clearAt){ clearAt=now+1500; try{ clearRoads(); }catch(e){ $('msg').textContent='Error: '+e.message; } }
   if(now>wallsAt){ wallsAt=now+500; loadWalls(); }
   if(inside>=0){
     const [,x,y]=LAND[inside], dx=(me[0]-x)*MX, dy=(me[1]-y)*MY;
@@ -1114,8 +1261,10 @@ function loop(now){
 
 const marker=new maplibregl.Marker({element:walker,anchor:'bottom'}).setLngLat(START);
 function boot(style){
-  map=new maplibregl.Map({container:'map',style,center:START,zoom:18.6,pitch:62,maxPitch:85,attributionControl:{compact:true}});
+  map=new maplibregl.Map({container:'map',style,center:START,zoom:18.6,pitch:62,maxPitch:85,pixelRatio:Math.min(devicePixelRatio,1.5),attributionControl:{compact:true}});
   marker.addTo(map);
+  map.once('styledata',()=>setTimeout(loadModels,1500));
+  map.getCanvas().addEventListener('webglcontextlost',()=>{ persist(); $('msg').textContent='Graphics stopped. Restarting…'; setTimeout(()=>location.reload(),1500); });
   $('land').onclick=()=>{ shop(); $('shop').hidden=false; };
   const waiting=setInterval(()=>{
     if(!map.style||!map.style._loaded) return;
