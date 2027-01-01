@@ -60,16 +60,18 @@ footer button{padding:8px 2px;font-size:12px;opacity:.92}
 #drive #left{left:12px;bottom:40px}#drive #right{left:96px;bottom:40px}#drive #gas{right:12px;bottom:70px;height:104px;background:#4ccf6a}
 #drive #brake{right:96px;bottom:70px;background:#e0453a;color:#fff}#drive #exit{right:12px;bottom:186px;height:44px;border-radius:12px}
 #kmh{position:absolute;left:50%;transform:translateX(-50%);bottom:130px;z-index:4;font:900 26px system-ui;text-shadow:0 2px 4px #000}
+*{touch-action:manipulation}body{-webkit-user-select:none;user-select:none}#stick,#drive button{touch-action:none}#msg:empty{display:none}
+#drive #honk{right:96px;bottom:186px;height:44px;border-radius:12px}
 </style>
 </head>
 <body>
 <div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="dof" class="fx"></div><div id="fog" class="fx"></div><canvas id="dust" class="fx"></canvas><div id="edge" class="fx"></div>
 <div id="load" style="position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;background:#27101a;font:700 18px system-ui">Loading Kathmandu…<br>The first time downloads about 31 MB.</div>
-<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v27</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v28</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
 <div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
-<div id="drive" hidden><button id="left">◀</button><button id="right">▶</button><button id="brake">BRAKE</button><button id="gas">GAS</button><button id="exit">Get out</button><div id="kmh"></div></div>
+<div id="drive" hidden><button id="left">◀</button><button id="right">▶</button><button id="brake">BRAKE</button><button id="gas">GAS</button><button id="exit">Get out</button><button id="honk">Honk</button><div id="kmh"></div></div>
 <footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
@@ -500,14 +502,15 @@ function render3d(now){
   };
   const a=heading*Math.PI/180, age=Math.floor(save.age), moving=walker.classList.contains('walking');
   if(car){ vehicle(me,a,car.icon,'mine'); human(me,a,save.look,age,false,1); }
-  else human(me,a,save.look,age,moving,level*8);
+  else human(me,a,save.look,age,moving,level*8+(now-hopAt<600?Math.sin(Math.PI*Math.max(0,now-hopAt)/600)*1.6:0));
   npcs.forEach((n,i)=>{
     if(n.prev && dist(n.prev,n.at)>.02) n.face=Math.atan2((n.at[0]-n.prev[0])*MX,(n.at[1]-n.prev[1])*MY);
     n.prev=n.at;
     n.shirt??=['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][i%4];
-    if(inside<0) human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.angry?'#ff2a1f':n.shirt},30,true,0,i+1);
+    if(inside<0) human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.shirt},30,true,0,i+1);
+    if(inside<0&&n.angry&&n.type!=='flee'){ box(n.at,0,0,0,2.9,.8,.28,.28,'#ff2a1f'); box(n.at,0,0,0,2.45,.28,.28,.28,'#ff2a1f'); }
   });
-  cars.forEach(c=>vehicle(c.at,1.2,c.icon,c));
+  cars.forEach(c=>vehicle(c.at,c.dir??1.2,c.icon,c));
   litter.forEach(i=>item(i.at,i.type,0));
   items.forEach(t=>{
     box(t.at,.5,0,0,0,1.3,2.6,1.7,'#6e3519'); box(t.at,.5,0,0,1.3,.6,2.7,1.8,'#8a4a24');
@@ -628,12 +631,12 @@ player.volume=.5;
   }
 })();
 function playMusic(){
-  if(!musicOn || !tracks.length || !player.paused) return;
+  if(!car || !musicOn || !tracks.length || !player.paused) return;
   if(!player.src) player.src=tracks[track];
   player.play().catch(()=>{});
 }
 player.onended=()=>{ track=(track+1)%tracks.length; player.src=tracks[track]; player.play().catch(()=>{}); };
-addEventListener('pointerdown',playMusic); addEventListener('keydown',playMusic);
+addEventListener('pointerdown',playMusic); addEventListener('click',playMusic); addEventListener('keydown',playMusic);
 $('music').onclick=()=>{
   musicOn=!musicOn; muted=!musicOn; $('music').textContent=musicOn?'🔊 Sound on':'🔇 Sound off';
   musicOn?playMusic():player.pause();
@@ -863,7 +866,7 @@ function follow(){
   // look from higher up whenever a building stands between the camera and you
   const h=heading*Math.PI/180;
   const hidden=inside<0 && [4,8,12,16,22].some(d=>within([me[0]-d*Math.sin(h)/MX, me[1]-d*Math.cos(h)/MY]));
-  tilt+=((hidden?12:car?50:55)-tilt)*.08;
+  tilt+=((car?50:hidden?12:55)-tilt)*.08;
   if(view===1){
     const a=heading*Math.PI/180, eye=5+level*8;
     const to=[me[0]+22*Math.sin(a)/MX, me[1]+22*Math.cos(a)/MY];
@@ -871,7 +874,7 @@ function follow(){
     map.jumpTo({...o,bearing:heading,padding:{top:0,bottom:0,left:0,right:0}});
   }else{
     const editing=!$('shop').hidden && $('shop').dataset.look==='1';
-    map.jumpTo({center:me,bearing:heading+(editing?180:0),pitch:editing?70:tilt,zoom:editing?20.6:car?19.6:inside<0?20.5:20,
+    map.jumpTo({center:me,bearing:heading+(editing?180:0),pitch:editing?70:tilt,zoom:editing?20.6:car?19.9:inside<0?21:20,
       padding:{top:editing?0:170,bottom:editing?260:0,left:0,right:0}});
   }
 }
@@ -888,17 +891,17 @@ function offer(){
   const goods=icon==='🏍️'?any(['Parcels','Medicine']):icon==='🚌'?'Passengers':any(GOODS.slice(0,-1));
   return {from,to,icon,ride,goods,points:Math.round(dist(from.at,to.at)/10)+50};
 }
-function board(){
+function board(more){
   const box=$('shop'); box.dataset.look='';
   box.innerHTML=`<b>Delivery missions</b> · Points ${save.points||0} · Done ${save.done||0}`;
   const at=n=>spots().find(p=>p.name===n);
   const first={from:at('Dharahara'),to:at('Kalanki'),icon:'🚚',ride:'Truck',goods:'Rice sacks',points:400,first:true};
-  for(let i=0;i<(save.done?6:1);i++){
-    const m=save.done?offer():first, b=document.createElement('button'); b.style.display='block'; b.style.margin='6px 0'; b.style.width='100%';
+  for(let i=0;i<(save.done||more===true?6:1);i++){
+    const m=save.done||more===true?offer():first, b=document.createElement('button'); b.style.display='block'; b.style.margin='6px 0'; b.style.width='100%';
     b.textContent=`${m.icon} ${m.goods}: ${m.from.name} → ${m.to.name} (+${m.points})`;
     b.onclick=()=>accept(m); box.append(b);
   }
-  for(const [label,fn] of [['More missions',board],['Close',()=>{ box.hidden=true; }]]){
+  for(const [label,fn] of [['More missions',()=>board(true)],['Close',()=>{ box.hidden=true; }]]){
     const b=document.createElement('button'); b.textContent=label; b.onclick=fn; box.append(b);
   }
   box.hidden=false;
@@ -977,7 +980,7 @@ function clearRoads(){
       const a=line[i-1], b=line[i];
       if(!near(a)&&!near(b)) continue;
       const dx=(b[0]-a[0])*MX, dy=(b[1]-a[1])*MY, len=Math.hypot(dx,dy)||1, steps=Math.ceil(len/3);
-      for(let n=0;n<=steps;n++) for(const side of [-half,0,half]){
+      for(let n=0;n<=steps;n++) for(const side of [-half-1,-half/2,0,half/2,half+1]){
         const p=[a[0]+(dx*n/steps-dy/len*side)/MX, a[1]+(dy*n/steps+dx/len*side)/MY];
         for(const h of grid.get(Math.floor(p[0]/cell)+','+Math.floor(p[1]/cell))||[])
           if(!onRoad.has(h.id) && inRing(p,h.ring)) onRoad.add(h.id);
@@ -995,6 +998,27 @@ function clearRoads(){
   const keep=['!',['in',['id'],['literal',[...onRoad]]]];
   map.setFilter('houses',keep); map.setFilter('roofs',keep);
   wallsAt=0;
+}
+function roadside(){
+  const todo=[...litter,...cars].filter(o=>!o.ok);
+  if(!todo.length||!map.getSource('k')) return;
+  const segs=[];
+  for(const f of map.querySourceFeatures('k',{sourceLayer:'roads'})){
+    const k=f.properties.kind, half=BIG.includes(k)?6.5:k==='minor_road'?3.5:k==='path'?1.5:0, g=f.geometry;
+    if(half) for(const l of g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[]) for(let i=1;i<l.length;i++) segs.push([l[i-1],l[i],half]);
+  }
+  if(!segs.length) return;
+  for(const o of todo){
+    for(let pass=0;pass<3;pass++) for(const [a,b,half] of segs){
+      const dx=(b[0]-a[0])*MX, dy=(b[1]-a[1])*MY, px=(o.at[0]-a[0])*MX, py=(o.at[1]-a[1])*MY, len=Math.hypot(dx,dy)||1;
+      const t=Math.max(0,Math.min(1,(px*dx+py*dy)/(len*len)));
+      if(Math.hypot(px-t*dx,py-t*dy)>=half+1) continue;
+      const side=dx*py-dy*px<0?-1:1;
+      o.at=[a[0]+(t*dx-dy/len*side*(half+1.2))/MX, a[1]+(t*dy+dx/len*side*(half+1.2))/MY];
+      o.dir=Math.atan2(dx,dy);
+    }
+    o.ok=true; o.marker.setLngLat(o.at);
+  }
 }
 function inRing([x,y],ring){
   let odd=false;
@@ -1056,6 +1080,15 @@ for(const id of ['left','right','brake','gas']){
   b.oncontextmenu=e=>e.preventDefault();
 }
 $('exit').onclick=()=>ride();
+function honk(){
+  sound(420,.35,.35,0,'square'); sound(340,.35,.3,0,'square');
+  npcs.forEach(n=>{ const d=dist(me,n.at); if(d<25&&d>0){ const k=7/d; n.at=[n.at[0]+(n.at[0]-me[0])*k, n.at[1]+(n.at[1]-me[1])*k]; n.marker.setLngLat(n.at); } });
+}
+$('honk').onclick=honk; addEventListener('keydown',e=>{ if(car&&e.key.toLowerCase()==='h') honk(); });
+// messages fade after a few seconds; block iPhone zoom gestures
+let msgTimer;
+new MutationObserver(()=>{ clearTimeout(msgTimer); msgTimer=setTimeout(()=>{ $('msg').textContent=''; },4000); }).observe($('msg'),{childList:true});
+for(const type of ['dblclick','gesturestart']) document.addEventListener(type,e=>e.preventDefault(),{passive:false});
 function driving(dt){
   const gas=pedal.gas||keys.ArrowUp, brake=pedal.brake||keys.ArrowDown||keys[' '];
   const steer=(pedal.right||keys.ArrowRight||0)-(pedal.left||keys.ArrowLeft||0), max=TOP[car.icon];
@@ -1158,7 +1191,7 @@ function person(){
   return {at,dir:a,type:['flee','flee','fight','fight','deadly'][Math.floor(Math.random()*5)],angry:0,wait:0,el,marker:new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat(at).addTo(map)};
 }
 function hurt(n){
-  save.life=Math.max(0,save.life-n); sound(160,.2,.4,0,'square',60); navigator.vibrate?.(150);
+  save.life=Math.max(0,save.life-n*.5); sound(160,.2,.4,0,'square',60); navigator.vibrate?.(150);
 }
 function hit(){
   if(inside>=0) return;
@@ -1174,8 +1207,9 @@ function hit(){
 function climb(){
   if(level<3&&!car){ level++; marker.setOffset([0,-level*40]); $('msg').textContent=`You are ${level*3} m up.`; }
 }
+let hopAt=-1e4;
 function jump(){
-  if(!level) return;
+  if(!level){ if(!car&&save.life>0&&performance.now()-hopAt>600){ hopAt=performance.now(); sound(220,.15,.2,0,'sine',440); } return; }
   const damage=level*level*8; level=0; marker.setOffset([0,0]); hurt(damage);
   $('msg').textContent=`Hard landing: -${damage} life.`;
 }
@@ -1206,7 +1240,7 @@ function live(dt){
     }
     n.marker.setLngLat(n.at); return n;
   });
-  if(!npcs.some(n=>n.angry)) save.life=Math.min(100,save.life+dt*.5);
+  if(!npcs.some(n=>n.angry)) save.life=Math.min(100,save.life+dt*1.5);
   const years=Math.floor(save.age);
   $('age').textContent=`Age ${years} · Life ${Math.ceil(save.life)}`;
   $('life').style.width=save.life+'%';
@@ -1219,6 +1253,7 @@ function loop(now){
   const dt=Math.min(.1,(now-last)/1000); last=now;
   const paused=!$('shop').hidden;
   controls();
+  if(!car&&!player.paused) player.pause();
   let moving=false, m=0;
   if(car){
     if(!paused){ driving(dt); m=speed*dt; moving=Math.abs(speed)>.3; }
@@ -1241,7 +1276,7 @@ function loop(now){
     if(moving && now>stepAt){ car?sound(90,.25,.12,0,'sawtooth',100+Math.abs(speed)*3):footstep(); stepAt=now+(car?220:300); }
     if(now>saveAt){ persist(); saveAt=now+3000; }
   }
-  if(now>clearAt){ clearAt=now+1500; try{ clearRoads(); }catch(e){ $('msg').textContent='Error: '+e.message; } }
+  if(now>clearAt){ clearAt=now+1500; try{ clearRoads(); roadside(); }catch(e){ $('msg').textContent='Error: '+e.message; } }
   if(now>wallsAt){ wallsAt=now+500; loadWalls(); }
   if(inside>=0){
     const [,x,y]=LAND[inside], dx=(me[0]-x)*MX, dy=(me[1]-y)*MY;
@@ -1250,6 +1285,7 @@ function loop(now){
   }
   walker.classList.toggle('walking',moving);
   marker.setLngLat(me); follow();
+  if(car) for(const o of [rides.get('mine'),people.get(0)]) if(o){ o.g.position.x=(me[0]-START[0])*MX; o.g.position.y=(me[1]-START[1])*MY; o.g.rotation.z=-heading*Math.PI/180; }
   for(const part of [collect,()=>render3d(now),()=>navigate(now),mission]){
     try{ part(); }catch(e){ $('msg').textContent='Error: '+e.message; }
   }
