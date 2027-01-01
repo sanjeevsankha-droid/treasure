@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Sankha City</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
@@ -60,19 +60,19 @@ footer button{padding:8px 2px;font-size:12px;opacity:.92}
 #drive #left{left:12px;bottom:40px}#drive #right{left:96px;bottom:40px}#drive #gas{right:12px;bottom:70px;height:104px;background:#4ccf6a}
 #drive #brake{right:96px;bottom:70px;background:#e0453a;color:#fff}#drive #exit{right:12px;bottom:186px;height:44px;border-radius:12px}
 #kmh{position:absolute;left:50%;transform:translateX(-50%);bottom:130px;z-index:4;font:900 26px system-ui;text-shadow:0 2px 4px #000}
-*{touch-action:manipulation}body{-webkit-user-select:none;user-select:none}#stick,#drive button{touch-action:none}#msg:empty{display:none}
+*{touch-action:none}#shop,#shop *{touch-action:pan-y}body{-webkit-user-select:none;user-select:none}#stick,#drive button{touch-action:none}#msg:empty{display:none}
 #drive #honk{right:96px;bottom:186px;height:44px;border-radius:12px}
 </style>
 </head>
 <body>
 <div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="dof" class="fx"></div><div id="fog" class="fx"></div><canvas id="dust" class="fx"></canvas><div id="edge" class="fx"></div>
 <div id="load" style="position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;background:#27101a;font:700 18px system-ui">Loading Kathmandu…<br>The first time downloads about 31 MB.</div>
-<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v29</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v30</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
 <div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
 <div id="drive" hidden><button id="left">◀</button><button id="right">▶</button><button id="brake">BRAKE</button><button id="gas">GAS</button><button id="exit">Get out</button><button id="honk">Honk</button><div id="kmh"></div></div>
-<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
+<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="heal">Hospital</button><button id="atlas">Map</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -309,13 +309,18 @@ function toss(){
   };
   requestAnimationFrame(fly);
 }
+let impact=null, downUntil=0, combo=0, mapOpen=false;
 function struck(n,damage){
-  n.hp=(n.hp??40)-damage; sound(180,.18,.4,0,'square',60);
-  n.el.classList.add('reel'); setTimeout(()=>n.el.classList.remove('reel'),300);
-  npcs.forEach(o=>{ if(o===n||dist(n.at,o.at)<30){ o.angry=10; o.wait=1; o.el.classList.add('angry'); } });
+  if(n.dead||!npcs.includes(n)) return;
+  n.hp=(n.hp??60)-damage; impact={at:n.at,t:performance.now()};
+  sound(110,.2,.5,0,'square',40); navigator.vibrate?.(60);
+  const d=Math.max(.5,dist(me,n.at)), k=.8/d;
+  n.at=[n.at[0]+(n.at[0]-me[0])*k, n.at[1]+(n.at[1]-me[1])*k];
+  npcs.forEach(o=>{ if(o===n||dist(n.at,o.at)<30){ o.angry=10; o.wait=Math.max(o.wait,1); } });
   save.coins=Math.max(0,save.coins-50); persist(); hud();
-  if(n.hp<=0){ n.marker.remove(); npcs.splice(npcs.indexOf(n),1,person()); $('msg').textContent='They are hurt and left. People are furious.'; }
-  else $('msg').textContent='Hit! You paid 50 coins and people are angry.';
+  if(n.hp<=0){ n.dead=true; n.down=8; $('msg').textContent='They are not getting up. People are furious.'; }
+  else if(damage>=20||n.hp<25){ n.down=3; $('msg').textContent='Knocked down! -50 coins.'; }
+  else $('msg').textContent='Hit! -50 coins.';
 }
 $('pick').onclick=pick; $('throw').onclick=toss;
 
@@ -502,13 +507,13 @@ function render3d(now){
   };
   const a=heading*Math.PI/180, age=Math.floor(save.age), moving=walker.classList.contains('walking');
   if(car){ vehicle(me,a,car.icon,'mine'); human(me,a,save.look,age,car.icon,RIDE[car.icon]??.25); }
-  else human(me,a,save.look,age,moving,level*8+(now-hopAt<600?Math.sin(Math.PI*Math.max(0,now-hopAt)/600)*1.6:0));
+  else human(me,a,save.look,age,save.life<=0||now<downUntil?'down':moving,level*8+(now-hopAt<600?Math.sin(Math.PI*Math.max(0,now-hopAt)/600)*1.6:0));
   npcs.forEach((n,i)=>{
     if(n.prev && dist(n.prev,n.at)>.02) n.face=Math.atan2((n.at[0]-n.prev[0])*MX,(n.at[1]-n.prev[1])*MY);
     n.prev=n.at;
     n.shirt??=['#2f6fc2','#3d8f5a','#7b4ba8','#d9772b'][i%4];
-    if(inside<0) human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.shirt},30,true,0,i+1);
-    if(inside<0&&n.angry&&n.type!=='flee'){ box(n.at,0,0,0,2.9,.8,.28,.28,'#ff2a1f'); box(n.at,0,0,0,2.45,.28,.28,.28,'#ff2a1f'); }
+    if(inside<0) human(n.at,n.face||0,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#2a1a14',shirt:n.shirt},30,n.down>0?'down':true,0,i+1,n.deed);
+    if(inside<0&&!n.down&&n.angry&&n.type!=='flee'){ box(n.at,0,0,0,2.9,.8,.28,.28,'#ff2a1f'); box(n.at,0,0,0,2.45,.28,.28,.28,'#ff2a1f'); }
   });
   cars.forEach(c=>vehicle(c.at,c.dir??1.2,c.icon,c));
   litter.forEach(i=>item(i.at,i.type,0));
@@ -516,6 +521,7 @@ function render3d(now){
     box(t.at,.5,0,0,0,1.3,2.6,1.7,'#6e3519'); box(t.at,.5,0,0,1.3,.6,2.7,1.8,'#8a4a24');
     box(t.at,.5,0,0,0,2,.5,1.9,'#ffd25a'); box(t.at,.5,0,0,2,12,.2,.2,'#ffe9a0');
   });
+  if(impact&&now-impact.t<250) for(const [f,r,h] of [[0,0,2],[.5,0,1.5],[-.5,0,1.5],[0,.5,1.5],[0,-.5,1.5],[0,0,1]]) box(impact.at,0,f,r,h,.3,.3,.3,'#ffe23a');
   if(shot) item(shot.at,shot.type,shot.h);
   const lap=(now/1000*18)%(2*RAIL), going=lap<RAIL, head=going?lap:2*RAIL-lap;
   for(let i=0;i<4;i++){
@@ -752,7 +758,7 @@ function makeHuman(look,age){
 }
 const RIDE={'🏍️':.22,'🛵':.22,'🚲':.15};
 const seatBack=()=>car&&car.icon in RIDE?.45:0;
-function human(at,dir,look,age,moving,base,id=0){
+function human(at,dir,look,age,moving,base,id=0,deed=id===0?act:null){
   const key=age+JSON.stringify(look);
   let p=people.get(id);
   if(!p||p.key!==key){
@@ -784,12 +790,18 @@ function human(at,dir,look,age,moving,base,id=0){
       p.arms[i][0].rotation.x=1.15; p.arms[i][1].rotation.x=.25;
     });
   }
-  const k=act&&id===0?(now-act.t)/450:2;
+  const down=moving==='down', body=p.g.children[0];
+  p.tilt=(p.tilt||0)+((down?1.52:0)-(p.tilt||0))*.2;
+  p.g.rotation.order='ZXY'; p.g.rotation.x=p.tilt; body.rotation.z=0;
+  p.g.children[p.g.children.length-1].visible=!down;
+  if(down){ p.g.position.z=base+.3; [0,1].forEach(i=>{ p.legs[i][0].rotation.x=i*.25; p.legs[i][1].rotation.x=-i*.5; p.arms[i][0].rotation.x=.2; p.arms[i][0].rotation.y=(i?-1:1)*1.1; }); }
+  const k=deed&&!down?(now-deed.t)/450:2;
   if(k<1){
     const swing=Math.sin(k*Math.PI);
-    if(act.type==='hit'){ p.arms[1][0].rotation.x=swing*1.7; p.arms[1][1].rotation.x=.2; }
-    if(act.type==='throw'){ p.arms[1][0].rotation.x=2.8-k*2.4; p.arms[1][1].rotation.x=.3; }
-    if(act.type==='pick'){ p.g.children[0].rotation.x=-swing*1.1; p.arms[0][0].rotation.x=p.arms[1][0].rotation.x=swing*1.2; }
+    if(deed.type==='punch'){ p.arms[1][0].rotation.x=.5+swing*1.1; p.arms[1][1].rotation.x=2*(1-swing); p.arms[0][0].rotation.x=.7; p.arms[0][1].rotation.x=1.9; body.rotation.z=swing*.45; body.rotation.x=-swing*.25; }
+    if(deed.type==='kick'){ p.legs[1][0].rotation.x=swing*1.8; p.legs[1][1].rotation.x=-1.3*(1-swing); p.arms[0][0].rotation.x=p.arms[1][0].rotation.x=.6; p.arms[0][1].rotation.x=p.arms[1][1].rotation.x=1.6; body.rotation.x=swing*.35; }
+    if(deed.type==='throw'){ p.arms[1][0].rotation.x=2.8-k*2.4; p.arms[1][1].rotation.x=.3; }
+    if(deed.type==='pick'){ p.g.children[0].rotation.x=-swing*1.1; p.arms[0][0].rotation.x=p.arms[1][0].rotation.x=swing*1.2; }
   }
 }
 const peopleLayer={id:'people',type:'custom',renderingMode:'3d',
@@ -885,7 +897,7 @@ function follow(){
     map.jumpTo({...o,bearing:heading,padding:{top:0,bottom:0,left:0,right:0}});
   }else{
     const editing=!$('shop').hidden && $('shop').dataset.look==='1';
-    map.jumpTo({center:me,bearing:heading+(editing?180:0),pitch:editing?70:tilt,zoom:editing?20.6:car?20.7:inside<0?21.5:20.6,
+    map.jumpTo({center:me,bearing:heading+(editing?180:0),pitch:editing?70:tilt,zoom:editing?20.6:car?21.1:inside<0?21.5:20.6,
       padding:{top:editing?0:170,bottom:editing?260:0,left:0,right:0}});
   }
 }
@@ -1099,7 +1111,8 @@ $('honk').onclick=honk; addEventListener('keydown',e=>{ if(car&&e.key.toLowerCas
 // messages fade after a few seconds; block iPhone zoom gestures
 let msgTimer;
 new MutationObserver(()=>{ clearTimeout(msgTimer); msgTimer=setTimeout(()=>{ $('msg').textContent=''; },4000); }).observe($('msg'),{childList:true});
-for(const type of ['dblclick','gesturestart']) document.addEventListener(type,e=>e.preventDefault(),{passive:false});
+document.addEventListener('touchmove',e=>{ if(e.touches.length>1||(e.scale&&e.scale!==1)) e.preventDefault(); },{passive:false});
+for(const type of ['dblclick','gesturestart','gesturechange']) document.addEventListener(type,e=>e.preventDefault(),{passive:false});
 function driving(dt){
   const gas=pedal.gas||keys.ArrowUp, brake=pedal.brake||keys.ArrowDown||keys[' '];
   const steer=(pedal.right||keys.ArrowRight||0)-(pedal.left||keys.ArrowLeft||0), max=TOP[car.icon];
@@ -1116,7 +1129,7 @@ function bump(from,to){
     const person=!o.icon, gap=mine+(person?.4:SIZE[o.icon]||.7), d=dist(to,o.at);
     if(d>=gap||d>=dist(from,o.at)) continue;
     const hard=Math.abs(speed)>4;
-    if(person){ const k=(car&&hard?3:.4)/Math.max(d,.1); o.at=[o.at[0]+(o.at[0]-to[0])*k, o.at[1]+(o.at[1]-to[1])*k]; o.marker.setLngLat(o.at); if(car&&hard) o.angry=10; }
+    if(person){ if(car&&hard) o.down=3; const k=(car&&hard?3:.4)/Math.max(d,.1); o.at=[o.at[0]+(o.at[0]-to[0])*k, o.at[1]+(o.at[1]-to[1])*k]; o.marker.setLngLat(o.at); if(car&&hard) o.angry=10; }
     if(car&&hard){ sound(90,.25,.4,0,'square',40); navigator.vibrate?.(120); speed*=.25; } else if(car) speed=0;
     return from;
   }
@@ -1232,16 +1245,36 @@ function hurt(n){
   save.life=Math.max(0,save.life-n*.5); sound(160,.2,.4,0,'square',60); navigator.vibrate?.(150);
 }
 function hit(){
-  if(inside>=0) return;
-  if(save.life<=0||level||car) return;
-  doing('hit'); sound(300,.08,.15,0,'triangle',120);
-  const t=npcs.find(n=>dist(me,n.at)<14);
-  if(!t){ $('msg').textContent='Nobody is close enough.'; return; }
-  sound(200,.15,.4,0,'square',70);
-  npcs.forEach(n=>{ if(n===t||dist(t.at,n.at)<40){ n.angry=10; n.wait=.8; n.el.classList.add('angry'); } });
-  save.coins=Math.max(0,save.coins-50);
-  $('msg').textContent='People saw that! You paid 50 coins and they are coming for you.';
+  const now=performance.now();
+  if(inside>=0||save.life<=0||level||car||now<downUntil||(act&&now-act.t<450)) return;
+  const t=npcs.filter(n=>!n.down&&dist(me,n.at)<7).sort((x,y)=>dist(me,x.at)-dist(me,y.at))[0];
+  const kick=++combo%3===0;
+  if(t){ // step in to reach, face them, then strike
+    const d=dist(me,t.at);
+    heading=Math.atan2((t.at[0]-me[0])*MX,(t.at[1]-me[1])*MY)*180/Math.PI;
+    if(d>1.2) me=solidMove(me,[t.at[0]+(me[0]-t.at[0])*1.1/d, t.at[1]+(me[1]-t.at[1])*1.1/d]);
+    setTimeout(()=>struck(t,kick?22:12),200);
+  }
+  doing(kick?'kick':'punch'); sound(300,.08,.15,0,'triangle',120);
 }
+const HOSPITALS=[['Bir Hospital',85.3137,27.7049],['TU Teaching Hospital',85.3307,27.7359],['Civil Service Hospital',85.3383,27.6866],['Patan Hospital',85.3206,27.6683],['Norvic Hospital',85.3196,27.6900]];
+$('heal').onclick=()=>{
+  const [name,x,y]=HOSPITALS.slice().sort((p,q)=>dist(me,[p[1],p[2]])-dist(me,[q[1],q[2]]))[0], d=dist(me,[x,y]);
+  if(d>80){ const way=['north','north-east','east','south-east','south','south-west','west','north-west'][(Math.round(Math.atan2((x-me[0])*MX,(y-me[1])*MY)/(Math.PI/4))+8)%8]; $('msg').textContent=`Nearest: ${name}, ${Math.round(d)} m ${way}.`; return; }
+  const cost=Math.min(save.coins,Math.ceil(100-save.life)); save.coins-=cost; save.life=100; persist(); hud();
+  $('msg').textContent=`Checked up at ${name}. Full health, ${cost} coins.`;
+};
+let pins=[];
+$('atlas').onclick=()=>{
+  mapOpen=!mapOpen; $('atlas').textContent=mapOpen?'Back':'Map';
+  pins.forEach(p=>p.remove()); pins=[];
+  if(!mapOpen) return;
+  map.jumpTo({center:me,zoom:14.5,pitch:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0}});
+  for(const [text,x,y] of [['YOU',...me],...PLACES,...HOSPITALS.map(([n,x,y])=>['🏥 '+n,x,y])]){
+    const el=document.createElement('div'); el.className='sign'; el.textContent=text;
+    pins.push(new maplibregl.Marker({element:el}).setLngLat([x,y]).addTo(map));
+  }
+};
 function climb(){
   if(level<3&&!car){ level++; marker.setOffset([0,-level*40]); $('msg').textContent=`You are ${level*3} m up.`; }
 }
@@ -1268,10 +1301,12 @@ function live(dt){
     if(d>250){ n.marker.remove(); return person(); }
     n.angry=Math.max(0,n.angry-dt); n.wait-=dt;
     n.el.classList.toggle('angry',n.angry>0);
+    if(n.down>0){ n.down-=dt; if(n.down<=0){ if(n.dead){ n.marker.remove(); return person(); } n.down=0; n.wait=1; } return n; }
     if(n.angry){
       if(n.type==='flee'){ const k=-5*dt/Math.max(d,1); n.at=[n.at[0]+(me[0]-n.at[0])*k, n.at[1]+(me[1]-n.at[1])*k]; }
       else if(d>1.4){ const k=Math.min(1,(n.type==='deadly'?9:6)*dt/d); n.at=[n.at[0]+(me[0]-n.at[0])*k, n.at[1]+(me[1]-n.at[1])*k]; }
-      else if(n.wait<=0 && !level && !car && inside<0){ hurt(n.type==='deadly'?25:8); n.wait=1.2; if(n.type==='deadly') $('msg').textContent='This one is trying to kill you. Run!'; }
+      else if(n.wait<=0 && !level && !car && inside<0){ hurt(n.type==='deadly'?25:8); n.wait=1.2; n.deed={type:'punch',t:performance.now()}; impact={at:me,t:performance.now()};
+        if(n.type==='deadly') downUntil=performance.now()+1500; if(n.type==='deadly') $('msg').textContent='This one is trying to kill you. Run!'; }
     }else{
       if(Math.random()<dt/3) n.dir=Math.random()*2*Math.PI;
       n.at=[n.at[0]+Math.cos(n.dir)*2*dt/MX, n.at[1]+Math.sin(n.dir)*2*dt/MY];
@@ -1289,7 +1324,7 @@ function live(dt){
 
 function loop(now){
   const dt=Math.min(.1,(now-last)/1000); last=now;
-  const paused=!$('shop').hidden;
+  const paused=!$('shop').hidden||mapOpen;
   controls();
   if(!car&&!player.paused) player.pause();
   let moving=false, m=0;
@@ -1303,6 +1338,7 @@ function loop(now){
     heading+=turn*100*dt;
     vel+=((moving?go*(Math.abs(go)>.9||keys.Shift?1:.45):0)-vel)*Math.min(1,dt*6);
     if(paused||level) vel=0;
+    if(performance.now()<downUntil||save.life<=0) vel=0;
     m=vel*(save.age<50?13:save.age<65?10:7)*dt;
   }
   if(Math.abs(m)>.002){
@@ -1322,7 +1358,7 @@ function loop(now){
     else me=[x+Math.max(-12,Math.min(12,dx))/MX, y+Math.min(9,dy)/MY];
   }
   walker.classList.toggle('walking',moving);
-  marker.setLngLat(me); follow();
+  marker.setLngLat(me); if(!mapOpen) follow();
   if(car) for(const o of [rides.get('mine'),people.get(0)]) if(o){ const back=o===people.get(0)?seatBack():0, h=heading*Math.PI/180; o.g.position.x=(me[0]-START[0])*MX-Math.sin(h)*back; o.g.position.y=(me[1]-START[1])*MY-Math.cos(h)*back; o.g.rotation.z=-heading*Math.PI/180; }
   for(const part of [collect,()=>render3d(now),()=>navigate(now),mission]){
     try{ part(); }catch(e){ $('msg').textContent='Error: '+e.message; }
