@@ -62,12 +62,15 @@ footer button{padding:8px 2px;font-size:12px;opacity:.92}
 #kmh{position:absolute;left:50%;transform:translateX(-50%);bottom:130px;z-index:4;font:900 26px system-ui;text-shadow:0 2px 4px #000}
 *{touch-action:none}#shop,#shop *{touch-action:pan-y}body{-webkit-user-select:none;user-select:none}#stick,#drive button{touch-action:none}#msg:empty{display:none}
 #drive #honk{right:96px;bottom:186px;height:44px;border-radius:12px}
+#atlas{display:none}body.mapopen #atlas{display:block;position:fixed;left:12px;bottom:28px;z-index:9;padding:14px 22px}
+body.mapopen footer,body.mapopen #drive,body.mapopen #stick{display:none!important}#radar{pointer-events:auto;cursor:pointer}
+#preview{position:sticky;top:0;display:block;margin:0 auto;background:#26313a;border-radius:12px}
 </style>
 </head>
 <body>
 <div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="dof" class="fx"></div><div id="fog" class="fx"></div><canvas id="dust" class="fx"></canvas><div id="edge" class="fx"></div>
 <div id="load" style="position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;background:#27101a;font:700 18px system-ui">Loading Kathmandu…<br>The first time downloads about 31 MB.</div>
-<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v32</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v33</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
 <div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
@@ -235,6 +238,22 @@ function dress(){
   $('face').innerHTML=`<circle cx="28" cy="30" r="22" fill="${L_.skin}"/><path d="M6 30Q6 6 28 6T50 30Q42 ${12-old*8} 28 ${13-old*8}T6 30Z" fill="${hair}"/><circle cx="20" cy="28" r="3"/><circle cx="36" cy="28" r="3"/><path d="M20 42q8 5 16 0" stroke="#5a2a20" stroke-width="2" fill="none"/>${lines}`;
 }
 
+let pv=null;
+function preview(box){
+  if(!pv){
+    const r=new THREE.WebGLRenderer({alpha:true,antialias:true}); r.setSize(180,210); r.domElement.id='preview';
+    const sc=new THREE.Scene(), cam=new THREE.PerspectiveCamera(30,180/210,.1,50), sun=new THREE.DirectionalLight('#ffffff',.8);
+    sun.position.set(2,4,5); sc.add(new THREE.AmbientLight('#ffffff',.75),sun); cam.up.set(0,0,1); cam.position.set(0,6.2,2); cam.lookAt(0,0,1.15);
+    pv={r,sc,cam};
+  }
+  box.children[0].after(pv.r.domElement);
+  (function spin(t=0){
+    if(box.hidden||!box.dataset.look) return;
+    const key=save.age+JSON.stringify(save.look);
+    if(pv.key!==key){ if(pv.g) pv.sc.remove(pv.g); pv.g=makeHuman(save.look,save.age).g; pv.sc.add(pv.g); pv.key=key; }
+    pv.g.rotation.z=Math.sin(t/900)*.9; pv.r.render(pv.sc,pv.cam); requestAnimationFrame(spin);
+  })();
+}
 function lookPanel(){
   const box=$('shop'); box.innerHTML='<b>Your character</b>'; box.dataset.look='1'; view=3;
   save.look.pants??='#2f3550'; save.look.style??='short';
@@ -250,7 +269,7 @@ function lookPanel(){
     const h=document.createElement('button'); h.textContent=style; h.onclick=()=>{ save.look.style=style; dress(); persist(); }; box.append(h);
   }
   const b=document.createElement('button'); b.textContent='Play'; b.onclick=()=>{ box.hidden=true; box.dataset.look=''; }; box.append(b);
-  box.hidden=false;
+  box.hidden=false; preview(box);
 }
 
 function parked(){
@@ -543,7 +562,7 @@ function render3d(now){
   };
   const a=heading*Math.PI/180, age=Math.floor(save.age), moving=walker.classList.contains('walking');
   if(car){ vehicle(me,a,car.icon,'mine'); human(me,a,save.look,age,car.icon,RIDE[car.icon]??.25); }
-  else if(!deck) human(me,a,save.look,age,save.life<=0||now<downUntil?'down':moving,ground(me)+level*8+(now-hopAt<600?Math.sin(Math.PI*Math.max(0,now-hopAt)/600)*1.6:0));
+  else if(!deck) human(...(playerArgs=[me,a,save.look,age,save.life<=0||now<downUntil?'down':moving,ground(me)+level*2.4+(now-hopAt<600?Math.sin(Math.PI*Math.max(0,now-hopAt)/600)*1.6:0)]));
   npcs.forEach((n,i)=>{
     if(n.prev && dist(n.prev,n.at)>.02) n.face=Math.atan2((n.at[0]-n.prev[0])*MX,(n.at[1]-n.prev[1])*MY);
     n.prev=n.at;
@@ -565,6 +584,7 @@ function render3d(now){
     box(at,Math.PI/2,0,0,9.6,3.8,3.6,13,i?'#d7dbe0':'#c0392b'); box(at,Math.PI/2,0,0,11.2,1.3,3.7,11,'#274b66');
   }
   drawTraffic(box,now);
+  if(inside<0) for(const t of trees){ box(t,0,0,0,0,4.6,.6,.6,'#6b431f'); box(t,0,0,0,4.6,2,3.6,3.6,'#2f7a35'); box(t,0,0,0,6.6,1.4,2.2,2.2,'#3b8f3f'); }
   rides.forEach((v,key)=>{ if(!v.used){ scene.remove(v.g); rides.delete(key); } else v.used=false; });
   people.forEach((p,id)=>{ p.g.visible=p.used && !(id===0&&(view===1||(car&&['🚗','🚚','🚌','🛺','🚐'].includes(car.icon)))); p.used=false; }); map.triggerRepaint();
   map.getSource('actors').setData({type:'FeatureCollection',features:out});
@@ -624,6 +644,8 @@ function findRoute(to){
   return [me,...path,to];
 }
 function target(){
+  if(pin&&dist(me,pin)<20) pin=null;
+  if(pin) return ['Pin',pin];
   const near=list=>list.map(t=>t.at).sort((a,b)=>dist(me,a)-dist(me,b))[0];
   if(job) return [(job.loaded?job.to:job.from).name,(job.loaded?job.to:job.from).at];
   if(goal===-2) return ['Treasure',near(items)];
@@ -632,7 +654,7 @@ function target(){
   return [name,[x,y]];
 }
 $('nav').onclick=()=>{
-  goalOn=true;
+  pin=null; goalOn=true;
   goal=goal+1>=AREAS.length+LAND.length?-2:goal+1; routeAt=0;
   $('msg').textContent=`Route set: ${target()[0]}`;
 };
@@ -806,7 +828,7 @@ function human(at,dir,look,age,moving,base,id=0,deed=id===0?act:null){
   const x=(at[0]-START[0])*MX, y=(at[1]-START[1])*MY, now=performance.now();
   const dt=Math.max(.001,Math.min(.2,(now-(p.t??now))/1000)), step=p.x===undefined?0:Math.min(2,Math.hypot(x-p.x,y-p.y));
   p.x=x; p.y=y; p.t=now;
-  p.speed=(p.speed||0)+(step/dt-(p.speed||0))*.2; p.phase=(p.phase||id)+step*.8;
+  p.speed=(p.speed||0)+(step/dt-(p.speed||0))*.2; p.phase=(p.phase||id)+step*1.9;
   p.dir=p.dir===undefined?dir:p.dir+Math.atan2(Math.sin(dir-p.dir),Math.cos(dir-p.dir))*.2;
   const move=Math.min(1,p.speed/3), run=Math.min(1,Math.max(0,(p.speed-7)/5)), t=p.phase;
   const sw=Math.sin(t)*move*(.5+run*.45), breathe=Math.sin(now/600+id)*(1-move);
@@ -897,7 +919,9 @@ function showInside(){
   $('enter').textContent=inside<0?'Enter':'Exit';
 }
 function enter(){
-  if(deck) return climb();
+  if(deck){ const [,x,y]=LAND[deck.i]; deck=null; me=[x,y-22/MY]; heading=0; showInside(); return; }
+  const tower=!car&&!level&&inside<0?[0,3].find(i=>dist(me,LAND[i].slice(1))<65):undefined;
+  if(tower!==undefined){ deck={i:tower}; me=LAND[tower].slice(1); showInside(); $('msg').textContent='Top deck. Turn with the stick to view the city. Tap Exit to go down.'; return; }
   if(car||level){ $('msg').textContent='Get down or out of the vehicle first.'; return; }
   if(inside>=0){ const [,x,y]=LAND[inside]; me=[x,y-45/MY]; inside=-1; }
   else{
@@ -938,7 +962,7 @@ function follow(){
     map.jumpTo({...o,bearing:heading,padding:{top:0,bottom:0,left:0,right:0}}); return;
   }
   if(view===1){
-    const a=heading*Math.PI/180, eye=2.2+ground(me)+level*8;
+    const a=heading*Math.PI/180, eye=2.2+ground(me)+level*2.4;
     const to=[me[0]+22*Math.sin(a)/MX, me[1]+22*Math.cos(a)/MY];
     const o=map.calculateCameraOptionsFromTo(new maplibregl.LngLat(...me),eye,new maplibregl.LngLat(...to),3.8);
     map.jumpTo({...o,bearing:heading,padding:{top:0,bottom:0,left:0,right:0}});
@@ -978,6 +1002,7 @@ function board(more){
   box.hidden=false;
 }
 function accept(m){
+  pin=null; snapCar=true;
   deck=null;
   if(inside>=0) enter();
   if(car){ car.marker.remove(); car=null; }
@@ -1256,7 +1281,10 @@ function moveTraffic(dt){
 }
 function drawTraffic(box,now){
   if(inside>=0) return;
-  traffic.forEach(v=>vehicle(v.at,v.dir,v.icon,v));
+  traffic.forEach((v,i)=>{
+    vehicle(v.at,v.dir,v.icon,v);
+    if(v.icon in RIDE){ v.id??=2000+Math.floor(Math.random()*1e6); human(v.at,v.dir,{head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#1d1a18',shirt:['#2f4f7f','#222222','#8c2f2f','#3f6b45'][v.id%4],pants:'#23262e',style:'cap'},30,v.icon,RIDE[v.icon],v.id,null); }
+  });
   junctions.forEach((j,i)=>{
     for(const turn of [0,1,2,3]){
       const a=j.angle+turn*Math.PI/2, c=lamp(turn%2);
@@ -1401,8 +1429,10 @@ $('heal').onclick=()=>{
   $('msg').textContent=`Checked up at ${name}. Full health, ${cost} coins.`;
 };
 let pins=[];
+document.body.append($('atlas'));
+let pin=null;
 $('atlas').onclick=()=>{
-  mapOpen=!mapOpen; $('atlas').textContent=mapOpen?'Back':'Map';
+  mapOpen=!mapOpen; $('atlas').textContent='Back'; document.body.classList.toggle('mapopen',mapOpen);
   pins.forEach(p=>p.remove()); pins=[];
   if(!mapOpen) return;
   map.jumpTo({center:me,zoom:14.5,pitch:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0}});
@@ -1411,15 +1441,44 @@ $('atlas').onclick=()=>{
     pins.push(new maplibregl.Marker({element:el}).setLngLat([x,y]).addTo(map));
   }
 };
+$('radar').onclick=()=>{ if(!mapOpen&&inside<0&&!deck) $('atlas').onclick(); };
+const pinAt=e=>{
+  if(!mapOpen) return;
+  pin=[e.lngLat.lng,e.lngLat.lat]; goalOn=true; routeAt=0; $('atlas').onclick(); $('msg').textContent=`Pinned. ${Math.round(dist(me,pin))} m away: follow the purple route.`;
+};
+// trees: the only things that can be climbed
+let trees=[], treeAt=0, snapCar=false, playerArgs=null;
+const treeNear=()=>trees.find(t=>dist(me,t)<5);
+const overRoad=at=>{ const layers=['major-edge','highway-edge','minor-edge','path-edge','major','minor','path','highway'].filter(id=>map.getLayer(id)); return map.queryRenderedFeatures(map.project(at),{layers}).length>0; };
+function tidy(){
+  for(let i=litter.length-1;i>=0;i--) if(litter[i].type==='trash'&&overRoad(litter[i].at)){ litter[i].marker.remove(); litter.splice(i,1); }
+  trees=trees.filter(t=>dist(me,t)<120&&!overRoad(t));
+  for(let n=0;n<4&&trees.length<7&&!level;n++){
+    const a=Math.random()*6.283, d=9+Math.random()*30, at=[me[0]+d*Math.cos(a)/MX, me[1]+d*Math.sin(a)/MY];
+    if(!overRoad(at)&&!overRoad([at[0]+2/MX,at[1]])&&!overRoad([at[0]-2/MX,at[1]])&&!ground(at)) trees.push(at);
+  }
+}
+function startOnRoad(){
+  loadLanes();
+  let best=null, far=200;
+  for(const n of lanes.values()) for(const q of n.next.values()){
+    const dx=(q[0]-n.p[0])*MX, dy=(q[1]-n.p[1])*MY, len=Math.hypot(dx,dy)||1;
+    const t=Math.max(0,Math.min(1,((me[0]-n.p[0])*MX*dx+(me[1]-n.p[1])*MY*dy)/(len*len)));
+    const at=[n.p[0]+(t*dx-dy/len*2.6)/MX, n.p[1]+(t*dy+dx/len*2.6)/MY], d=dist(me,at);
+    if(d<far){ far=d; best={at,dir:Math.atan2(dx,dy)*180/Math.PI}; }
+  }
+  if(best){ me=best.at; heading=best.dir; speed=0; car.at=me; snapCar=false; }
+}
 function climb(){
-  if(deck){ inside=deck.i; deck=null; showInside(); $('msg').textContent='Back in the lobby.'; return; }
-  if(inside in DECK){ deck={i:inside}; inside=-1; me=LAND[deck.i].slice(1); showInside(); $('msg').textContent='Top deck. Turn with the stick to look around. Tap Climb to go down.'; return; }
-  if(level<3&&!car){ level++; marker.setOffset([0,-level*40]); $('msg').textContent=`You are ${level*3} m up.`; }
+  if(car) return;
+  if(level){ level=0; $('msg').textContent='You climbed down.'; return; }
+  const t=treeNear(); if(!t) return;
+  me=[t[0],t[1]-.8/MY]; level=1; doing('pick'); $('msg').textContent='Up the tree. Tap Climb to get down.';
 }
 let hopAt=-1e4;
 function jump(){
   if(!level){ if(!car&&save.life>0&&performance.now()-hopAt>600){ hopAt=performance.now(); sound(220,.15,.2,0,'sine',440); } return; }
-  const damage=level*level*8; level=0; marker.setOffset([0,0]); hurt(damage);
+  const damage=level*level*2.4; level=0; marker.setOffset([0,0]); hurt(damage);
   $('msg').textContent=`Hard landing: -${damage} life.`;
 }
 $('hit').onclick=hit; $('climb').onclick=climb; $('jump').onclick=jump;
@@ -1476,7 +1535,7 @@ function loop(now){
     heading+=turn*100*dt;
     vel+=((moving?go*(Math.abs(go)>.9||keys.Shift?1:.45):0)-vel)*Math.min(1,dt*6);
     if(paused||level) vel=0;
-    if(performance.now()<downUntil||save.life<=0||deck) vel=0;
+    if(performance.now()<downUntil||save.life<=0||deck||level) vel=0;
     m=vel*(save.age<50?13:save.age<65?10:7)*dt;
   }
   if(Math.abs(m)>.002){
@@ -1497,6 +1556,11 @@ function loop(now){
   }
   walker.classList.toggle('walking',moving);
   marker.setLngLat(me); if(!mapOpen) follow();
+  if(!car&&!deck&&!paused&&playerArgs&&drawnAt!==now) human(me,...playerArgs.slice(1));
+  if(car&&snapCar&&now>treeAt) startOnRoad();
+  if(!mapOpen&&inside<0&&now>treeAt){ treeAt=now+500; tidy(); }
+  $('climb').hidden=!(level||treeNear()); $('enter').hidden=!(deck||inside>=0||LAND.some(l=>dist(me,l.slice(1))<65)); if(deck) $('enter').textContent='Exit';
+  if(!deck&&inside<0&&!car&&!level&&[[0,11],[3,10]].some(([i,r])=>dist(me,LAND[i].slice(1))<r)) enter();
   if(car) for(const o of [rides.get('mine'),people.get(0)]) if(o){ const back=o===people.get(0)?seatBack():0, h=heading*Math.PI/180; o.g.position.x=(me[0]-START[0])*MX-Math.sin(h)*back; o.g.position.y=(me[1]-START[1])*MY-Math.cos(h)*back; o.g.rotation.z=-heading*Math.PI/180; }
   for(const part of [collect,()=>render3d(now),()=>navigate(now),mission]){
     try{ part(); }catch(e){ $('msg').textContent='Error: '+e.message; }
@@ -1511,6 +1575,7 @@ function loop(now){
 const marker=new maplibregl.Marker({element:walker,anchor:'bottom'}).setLngLat(START);
 function boot(style){
   map=new maplibregl.Map({container:'map',style,center:START,zoom:18.6,pitch:62,maxPitch:85,pixelRatio:Math.min(devicePixelRatio,1.5),attributionControl:{compact:true}});
+  map.on('click',pinAt);
   marker.addTo(map);
   map.once('styledata',()=>setTimeout(loadModels,1500));
   map.getCanvas().addEventListener('webglcontextlost',()=>{ persist(); $('msg').textContent='Graphics stopped. Restarting…'; setTimeout(()=>location.reload(),1500); });
