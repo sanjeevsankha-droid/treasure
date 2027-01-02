@@ -69,23 +69,33 @@ body.mapopen #radar,body.mapopen #music{display:none!important}
 body.mapopen .maplibregl-marker.sign:not(.pin){display:none!important}
 #map .maplibregl-marker.sign.aim{background:#fff;color:#b00020;border-color:#b00020;border-radius:20px}
 .aim::after{content:"";position:absolute;left:50%;top:100%;width:34px;height:34px;margin:6px 0 0 -20px;border:3px solid #ff2a1f;border-radius:50%;box-shadow:0 0 8px #fff}
+body.fast #dust,body.fast #fog,body.fast #dof,body.fast #sun,body.fast #haze{display:none}
+body.fast #map{filter:none}body.fast *{backdrop-filter:none!important}
+body.mapopen #credits{display:none}
+#quality{position:absolute;left:10px;top:178px;z-index:4;padding:6px 10px;font-size:12px}body.mapopen #quality{display:none}
+#map .maplibregl-marker.sign.talk{background:#fff;color:#222;border-radius:14px;letter-spacing:0;font-weight:600;max-width:170px;white-space:normal;text-align:center}
 </style>
 </head>
 <body>
 <div id="map"></div><div id="haze" class="fx"></div><div id="sun" class="fx"></div><div id="dof" class="fx"></div><div id="fog" class="fx"></div><canvas id="dust" class="fx"></canvas><div id="edge" class="fx"></div>
 <div id="load" style="position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;text-align:center;padding:30px;background:#27101a;font:700 18px system-ui">Loading Kathmandu…<br>The first time downloads about 31 MB.</div>
-<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v35</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
+<header><svg id="face" viewBox="0 0 56 56"></svg><b>Sankha City</b> <small>v39</small><div id="score"></div><div id="age"></div><div id="bar"><div id="life"></div></div></header>
 <div id="stick"><div id="knob"></div></div><div id="shop" hidden></div>
 <canvas id="radar" width="260" height="260"></canvas>
 <button id="music" style="position:absolute;left:10px;top:135px;z-index:4">🔊 Sound on</button>
 <div id="drive" hidden><button id="left">◀</button><button id="right">▶</button><button id="brake">BRAKE</button><button id="gas">GAS</button><button id="exit">Get out</button><button id="honk">Honk</button><div id="kmh"></div></div>
-<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="hit">Hit</button><button id="aim">Target</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="heal">Hospital</button><button id="atlas">Map</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
+<button id="quality"></button>
+<button id="credits" style="position:absolute;left:10px;top:216px;z-index:4;padding:6px 10px;font-size:12px">Credits</button>
+<footer><div id="msg"></div><button id="pick">Pick up</button><button id="throw">Throw</button><button id="greet">Namaste</button><button id="hit">Hit</button><button id="aim">Target</button><button id="climb">Climb</button><button id="jump">Jump</button><button id="heal">Hospital</button><button id="atlas">Map</button><button id="ride">Vehicle</button><button id="look">Look</button><button id="nav">Route</button><button id="enter">Enter</button><button id="view">1st person</button><button id="jobs">Missions</button><button id="land">Land</button></footer>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pmtiles@3.2.1/dist/pmtiles.js"></script>
 <script>
 addEventListener('error',e=>{ const m=document.getElementById('msg'); if(m) m.textContent='Error: '+(e.message||'a game file did not load'); });
+let quality='fast'; try{ quality=localStorage.getItem('quality')||'fast'; }catch(e){}
+const FAST=quality==='fast';
+if(FAST) addEventListener('DOMContentLoaded',()=>document.body.classList.add('fast'));
 const $=id=>document.getElementById(id), START=[85.3076,27.7044], COUNT=5, MX=98600, MY=111320;
 const dist=(a,b)=>Math.hypot((a[0]-b[0])*MX,(a[1]-b[1])*MY);
 const protocol=new pmtiles.Protocol();
@@ -269,6 +279,13 @@ function lookPanel(){
     i.value=save.look[k]; i.oninput=()=>{ save.look[k]=i.value; dress(); persist(); };
     row.append(i); box.append(row);
   }
+  const wear=document.createElement('div'); wear.textContent='Outfits: ';
+  for(const name of Object.keys(OUTFITS)){
+    const h=document.createElement('button'); h.textContent=name; h.style.margin='3px';
+    h.onclick=()=>{ Object.assign(save.look,outfit(name),{head:save.look.head,torso:save.look.torso,legs:save.look.legs}); dress(); persist(); };
+    wear.append(h);
+  }
+  box.append(wear);
   for(const style of ['short','long','cap','bald']){
     const h=document.createElement('button'); h.textContent=style; h.onclick=()=>{ save.look.style=style; dress(); persist(); }; box.append(h);
   }
@@ -418,13 +435,52 @@ function drawDogs(now){
     p.legs.forEach((leg,i)=>leg.rotation.x=Math.sin(now/(d.flee>0||d.chase>0?60:160)+(i===1||i===2?Math.PI:0))*.5);
   }
 }
+// outfits for grown-up characters: clothes and accessories only
+const base={head:10,width:24,torso:27,legs:22,skin:'#b98260',hair:'#1b120e',style:'short',skirt:false,topi:false,tika:false,glasses:false,beard:false,pote:false,jacket:''};
+const OUTFITS={
+  'Polo':{shirt:'#8a6248',pants:'#3a3a3a',beard:true},
+  'Hoodie':{shirt:'#15151a',pants:'#27435c'},
+  'Vest':{shirt:'#e8e4d8',jacket:'#1c1c22',pants:'#2f3550',beard:true},
+  'Office':{shirt:'#dfe4f5',pants:'#2b2b2e',tika:true},
+  'Dashain shirt':{shirt:'#9fb4d0',pants:'#27344f',tika:true,glasses:true},
+  'Pink sari':{shirt:'#d6337c',pants:'#d6337c',skirt:true,style:'long',tika:true,pote:true,glasses:true,width:21},
+  'Red-leaf sari':{shirt:'#6d1f45',pants:'#6d1f45',skirt:true,style:'long',tika:true,pote:true,width:22},
+  'Kurta':{shirt:'#b9b59a',pants:'#b9b59a',skirt:true,style:'long',tika:true,width:21},
+  'Striped':{shirt:'#eeeee8',pants:'#6b6e73',beard:true,style:'long'},
+  'Sweatshirt':{shirt:'#5b9cc4',pants:'#17181c',beard:true}
+};
+const outfit=name=>({...base,...OUTFITS[name]});
 const pickLook=a=>a[Math.floor(Math.random()*a.length)];
 function randomLook(){
+  if(Math.random()<.75) return outfit(pickLook(Object.keys(OUTFITS)));
   const woman=Math.random()<.45;
   return {head:10,width:woman?21:25,torso:26+Math.random()*3,legs:20+Math.random()*4,skin:pickLook(['#b98260','#c98f65','#a8704d','#d8a47c']),
     hair:pickLook(['#1b120e','#2a1a14','#3b2418']),shirt:pickLook(woman?['#c2185b','#d7263d','#00897b','#7b4ba8','#e8a53a']:['#2f6fc2','#3d8f5a','#5b6770','#e8e4d8','#8a4a24']),
     pants:pickLook(['#2f3550','#3a3a3a','#6b5a45','#27435c']),style:woman?'long':pickLook(['short','short','cap','bald']),skirt:woman&&Math.random()<.75,topi:!woman&&Math.random()<.3};
 }
+const bowing=new WeakMap();
+const CHATS=[['Khana khanu bhayo?','Khaye, dhanyabad!'],['Kata jana lageko?','Just exploring the city.'],['Aaja ta jam chha hai!','Always, at this hour.'],['Momo khana jaam?','Yes, let us go later!'],['Mausam ramro chha.','A lovely day for a walk.'],['Sankha City ma swagat chha!','Dhanyabad!']];
+function bubble(at,text,delay){
+  setTimeout(()=>{
+    const el=document.createElement('div'); el.className='sign talk'; el.textContent=text;
+    const m=new maplibregl.Marker({element:el,offset:[0,-80]}).setLngLat(at()).addTo(map), follow=setInterval(()=>m.setLngLat(at()),100);
+    setTimeout(()=>{ clearInterval(follow); m.remove(); },2200);
+  },delay);
+}
+let chatting=0;
+function greet(){
+  if(car||level||inside>=0||save.life<=0||performance.now()<chatting) return;
+  const n=npcs.filter(n=>!n.down&&dist(me,n.at)<14).sort((a,b)=>dist(me,a.at)-dist(me,b.at))[0];
+  if(!n){ $('msg').textContent='Walk up to someone to greet them.'; return; }
+  const now=performance.now(); chatting=now+4500;
+  heading=Math.atan2((n.at[0]-me[0])*MX,(n.at[1]-me[1])*MY)*180/Math.PI; look.yaw=0;
+  bowing.set(save.look,now+1800); bubble(()=>me,'Namaste! 🙏',0);
+  if(n.angry>0){ bubble(()=>n.at,'Leave me alone!',900); return; }
+  n.talk=5; setTimeout(()=>bowing.set(n.look,performance.now()+1800),700);
+  const [line,reply]=CHATS[Math.floor(Math.random()*CHATS.length)];
+  bubble(()=>n.at,'Namaste! '+line,900); bubble(()=>me,reply,2700);
+}
+$('greet').onclick=greet;
 function toss(){
   if(inside>=0) return;
   if(save.life<=0||level||car) return;
@@ -663,7 +719,7 @@ function landmarks(all){
   return {type:'FeatureCollection',features:out};
 }
 function render3d(now){
-  if(now-drawnAt<33 || !map.getSource('actors')) return;
+  if(now-drawnAt<(FAST?66:33) || !map.getSource('actors')) return;
   drawnAt=now;
   const out=[];
   // box: f = metres forward, r = metres right, b = base height, h = height, w = width, d = depth
@@ -852,6 +908,7 @@ let tankAt=0;
 function tanks(now){
   if(now<tankAt||!map.getSource('tanks')) return;
   tankAt=now+1500;
+  if(FAST) return;
   const out=[], seen=new Set(), src=overture?['b','building']:['k','buildings'];
   for(const f of map.querySourceFeatures(src[0],{sourceLayer:src[1]})){
     if(out.length>240||f.geometry.type!=='Polygon'||onRoad.has(f.id)) continue;
@@ -973,6 +1030,11 @@ function makeHuman(look,age){
   for(const x of [-1,1]){ add(head,ball(H*.22),look.skin,x*H,0,0); add(head,new THREE.BoxGeometry(H*.36,H*.08,H*.08),hair,x*H*.38,H*.95,H*.3); }
   add(body,new THREE.CylinderGeometry(.17*W,.17*W,.06,16),'#3a2a1c',0,0,.02).rotation.x=Math.PI/2;
   if(look.skirt) add(body,new THREE.CylinderGeometry(.17*W,.3*W,L_*.62,16,1,true),look.shirt,0,0,-L_*.3).rotation.x=Math.PI/2;
+  if(look.tika) add(head,ball(H*.24),'#d6142c',0,H*.9,H*.62).scale.y=.35;
+  if(look.glasses){ for(const x of [-.4,.4]) add(head,new THREE.TorusGeometry(H*.25,H*.035,6,16),'#101010',x*H,H*1.02,H*.1).rotation.x=Math.PI/2; add(head,new THREE.BoxGeometry(H*.3,H*.05,H*.05),'#101010',0,H*1.02,H*.1); }
+  if(look.beard) add(head,ball(H*.72),mix(look.hair,look.skin,.25),0,H*.3,-H*.55).scale.set(1,.85,.65);
+  if(look.pote) for(const [r,z] of [[.11,T*.8],[.14,T*.68]]) add(body,new THREE.TorusGeometry(r,.018,6,20),'#c4102a',0,.1*W,z).rotation.x=1.15;
+  if(look.jacket) add(body,new THREE.CylinderGeometry(.225*W,.175*W,T*.94,16,1,true,.4,5.5),look.jacket,0,0,T*.5).rotation.x=Math.PI/2;
   if(look.topi){ add(head,new THREE.CylinderGeometry(H*.75,H*1.02,H*.85,16),'#b5342f',0,-H*.05,H*1.05).rotation.x=Math.PI/2; add(head,new THREE.CylinderGeometry(H*.9,H*.96,H*.2,16),'#f1e6cf',0,-H*.05,H*.95).rotation.x=Math.PI/2; }
   add(head,new THREE.BoxGeometry(H*.55,H*.08,H*.09),'#8a3f38',0,H*.92,-H*.52);
   if(age>=50) add(head,ball(H*(.35+old*.3)),look.skin,0,-H*.1,H*1.05).scale.z=.4;
@@ -999,13 +1061,19 @@ function human(at,dir,look,age,moving,base,id=0,deed=id===0?act:null){
   const move=Math.min(1,p.speed/3), run=Math.min(1,Math.max(0,(p.speed-7)/5)), t=p.phase;
   const sw=Math.sin(t)*move*(.5+run*.45), breathe=Math.sin(now/600+id)*(1-move);
   p.g.position.set(x,y,base+Math.abs(Math.cos(t))*move*(.12+run*.25));
-  p.g.rotation.z=-p.dir;
+  p.g.rotation.order='ZYX'; p.g.rotation.z=-p.dir;
+  p.g.rotation.y=id===0&&car&&car.icon in RIDE?bikeLean:0;
+  p.g.children[0].rotation.z=Math.sin(t)*move*(.1+run*.08);
   p.g.children[0].rotation.x=-run*.25-(age>55?.25:0)+breathe*.02;
   [-1,1].forEach((side,i)=>{
     p.legs[i][0].rotation.x=sw*side; p.legs[i][1].rotation.x=-Math.max(0,Math.cos(t)*side)*move*(.9+run*.6);
     p.arms[i][0].rotation.x=-sw*side*.9; p.arms[i][1].rotation.x=.12+move*.25+run*1.1+breathe*.04;
     p.arms[i][0].rotation.y=-side*(.07+breathe*.015);
   });
+  if((bowing.get(look)||0)>now){
+    p.g.children[0].rotation.x=-.18;
+    [-1,1].forEach((side,i)=>{ p.arms[i][0].rotation.x=.55; p.arms[i][0].rotation.y=side*.28; p.arms[i][1].rotation.x=1.9; });
+  }
   if(moving in RIDE){
     const ped=moving==='🚲'?Math.sin(now/1000*Math.abs(speed)*1.5):0;
     p.g.position.set(x-Math.sin(dir)*.45,y-Math.cos(dir)*.45,base); p.g.rotation.z=-dir; p.dir=dir;
@@ -1033,7 +1101,7 @@ const peopleLayer={id:'people',type:'custom',renderingMode:'3d',
   onAdd(m,gl){
     origin=maplibregl.MercatorCoordinate.fromLngLat(START); unit=origin.meterInMercatorCoordinateUnits();
     this.camera=new THREE.Camera();
-    this.renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
+    this.renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:!FAST});
     this.renderer.autoClear=false;
     this.renderer.resetState();
     const pm=new THREE.PMREMGenerator(this.renderer);
@@ -1113,7 +1181,14 @@ function dust(now){
   }
   requestAnimationFrame(dust);
 }
-requestAnimationFrame(dust);
+if(!FAST) requestAnimationFrame(dust);
+$('quality').textContent=FAST?'⚡ Fast':'✨ High';
+$('credits').onclick=()=>{
+  const box=$('shop'); box.dataset.look='';
+  box.innerHTML='<b>Credits</b><p>Map data © OpenStreetMap contributors (ODbL), tiles by Protomaps.<br>Buildings: Overture Maps Foundation.<br>Code libraries: MapLibre GL JS, PMTiles, three.js.</p>';
+  const b=document.createElement('button'); b.textContent='Close'; b.onclick=()=>{ box.hidden=true; }; box.append(b); box.hidden=false;
+};
+$('quality').onclick=()=>{ try{ localStorage.setItem('quality',FAST?'high':'fast'); }catch(e){} location.reload(); };
 
 let view=3, goalOn=false;
 let tilt=55;
@@ -1455,7 +1530,7 @@ function moveTraffic(dt){
   if(now>lanesAt){ lanesAt=now+3000; loadLanes(); }
   traffic=traffic.filter(v=>dist(me,v.at)<260);
   const nodes=[...lanes.values()].filter(n=>{ const d=dist(me,n.p); return d>35&&d<200; });
-  for(let tries=0;tries<3&&nodes.length&&traffic.length<(jam?22:9);tries++){
+  for(let tries=0;tries<3&&nodes.length&&traffic.length<(FAST?(jam?7:3):(jam?22:9));tries++){
     const n=nodes[Math.floor(Math.random()*nodes.length)];
     if(traffic.some(v=>dist(v.at,n.p)<10)) continue;
     const to=[...n.next.values()][Math.floor(Math.random()*n.next.size)];
@@ -1531,6 +1606,8 @@ function makeVehicle(icon){
   const wheel=(x,y,r,w)=>{
     add(new THREE.CylinderGeometry(r,r,w,24),'#121212',x,y,r,.9,0).rotation.z=Math.PI/2;
     add(new THREE.CylinderGeometry(r*.55,r*.55,w+.06,16),'#c9ccd1',x,y,r,.25,.8).rotation.z=Math.PI/2;
+    const spoke=add(new THREE.BoxGeometry(w+.1,r*1.15,r*.13),'#3b3f45',x,y,r,.5,.5);
+    (g.userData.wheels??=[]).push([spoke,r]);
   };
   const lamps=(x,front,back,z)=>{ for(const sx of [-x,x]){ block(.35,.12,.22,'#fff6c8',front,z,sx); block(.35,.12,.22,'#d81f1f',back,z,sx); } };
   const glass='#274b66';
@@ -1629,10 +1706,23 @@ function drawTrees(){
   }
   if(treePool.size>60) treePool.forEach((t,k)=>{ if(!t.visible){ scene.remove(t); treePool.delete(k); } });
 }
+// how far a two-wheeler tips into a bend, from how fast it is turning
+function leanOf(state,dir,moved,dt){
+  const turn=state.dir===undefined?0:Math.atan2(Math.sin(dir-state.dir),Math.cos(dir-state.dir));
+  state.dir=dir;
+  const want=Math.max(-.55,Math.min(.55,turn/dt*(moved/dt)/14));
+  return state.lean=(state.lean||0)+(want-(state.lean||0))*Math.min(1,dt*6);
+}
+let bikeLean=0;
 function vehicle(at,dir,icon,key){
   let v=rides.get(key);
   if(!v||v.icon!==icon){ if(v) scene.remove(v.g); v={g:detail(makeVehicle(icon),icon),icon}; rides.set(key,v); scene.add(v.g); }
   v.used=true;
+  const x=(at[0]-START[0])*MX, y=(at[1]-START[1])*MY, now=performance.now();
+  const dt=Math.max(.016,Math.min(.2,(now-(v.t??now))/1000)), moved=v.x===undefined?0:Math.min(6,Math.hypot(x-v.x,y-v.y));
+  v.x=x; v.y=y; v.t=now;
+  for(const [spoke,r] of v.g.userData.wheels||[]) spoke.rotation.x-=moved/r;
+  if(icon in RIDE){ v.g.rotation.order='ZYX'; v.g.rotation.y=leanOf(v,dir,moved,dt); if(key==='mine') bikeLean=v.g.rotation.y; }
   v.g.position.set((at[0]-START[0])*MX,(at[1]-START[1])*MY,0);
   v.g.rotation.z=-dir;
 }
@@ -1762,7 +1852,8 @@ function live(dt){
       else if(d>1.4){ const k=Math.min(1,(n.type==='deadly'?9:6)*dt/d); n.at=[n.at[0]+(me[0]-n.at[0])*k, n.at[1]+(me[1]-n.at[1])*k]; }
       else if(n.wait<=0 && !level && !car && !deck && inside<0){ hurt(n.type==='deadly'?25:8); n.wait=1.2; n.deed={type:'punch',t:performance.now()}; impact={at:me,t:performance.now()};
         if(n.type==='deadly') downUntil=performance.now()+1500; if(n.type==='deadly') $('msg').textContent='This one is trying to kill you. Run!'; }
-    }else{
+    }else if(n.talk>0){ n.talk-=dt; n.face=Math.atan2((me[0]-n.at[0])*MX,(me[1]-n.at[1])*MY); }
+    else{
       if(Math.random()<dt/3) n.dir=Math.random()*2*Math.PI;
       n.at=[n.at[0]+Math.cos(n.dir)*2*dt/MX, n.at[1]+Math.sin(n.dir)*2*dt/MY];
     }
@@ -1807,8 +1898,8 @@ function loop(now){
     if(moving && now>stepAt){ car?sound(90,.25,.12,0,'sawtooth',100+Math.abs(speed)*3):footstep(); stepAt=now+(car?220:300); }
     if(now>saveAt){ persist(); saveAt=now+3000; }
   }
-  if(now>clearAt){ clearAt=now+1500; try{ clearRoads(); roadside(); }catch(e){ $('msg').textContent='Error: '+e.message; } }
-  if(now>wallsAt){ wallsAt=now+500; loadWalls(); }
+  if(now>clearAt){ clearAt=now+(FAST?4000:1500); try{ clearRoads(); roadside(); }catch(e){ $('msg').textContent='Error: '+e.message; } }
+  if(now>wallsAt){ wallsAt=now+(FAST?1200:500); loadWalls(); }
   if(inside>=0){
     const [,x,y]=LAND[inside], dx=(me[0]-x)*MX, dy=(me[1]-y)*MY;
     if(Math.abs(dx)>16||dy<-19){ inside=-1; showInside(); $('msg').textContent='You stepped outside.'; }
@@ -1834,7 +1925,7 @@ function loop(now){
 
 const marker=new maplibregl.Marker({element:walker,anchor:'bottom'}).setLngLat(START);
 function boot(style){
-  map=new maplibregl.Map({container:'map',style,center:START,zoom:18.6,pitch:62,maxPitch:85,pixelRatio:Math.min(devicePixelRatio,1.5),attributionControl:{compact:true}});
+  map=new maplibregl.Map({container:'map',style,center:START,zoom:18.6,pitch:62,maxPitch:85,pixelRatio:FAST?1:Math.min(devicePixelRatio,1.5),fadeDuration:FAST?0:300,attributionControl:{compact:true}});
   map.on('click',pinAt); freeLook(); setTimeout(()=>document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'),3000);
   marker.addTo(map);
   map.once('styledata',()=>setTimeout(loadModels,1500));
@@ -1858,7 +1949,7 @@ function boot(style){
     map.addSource('actors',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
     map.addLayer({id:'actors',type:'fill-extrusion',source:'actors',paint:{'fill-extrusion-color':['get','c'],'fill-extrusion-base':['get','b'],'fill-extrusion-height':['get','h']}});
     map.moveLayer('people');
-    buildings(); npcs=Array.from({length:10},person); bins=[binSpot(8),...Array.from({length:4},()=>binSpot())]; roads(); dogs=Array.from({length:5},newDog); cars=Array.from({length:9},parked); cars[0].open=true; cars[0].at=[me[0]+9/MX,me[1]]; cars[0].marker.setLngLat(cars[0].at); dress(); litter=Array.from({length:14},drop); carrying();
+    buildings(); npcs=Array.from({length:FAST?5:10},person); bins=[binSpot(8),...Array.from({length:FAST?2:4},()=>binSpot())]; roads(); dogs=Array.from({length:FAST?2:5},newDog); cars=Array.from({length:FAST?5:9},parked); cars[0].open=true; cars[0].at=[me[0]+9/MX,me[1]]; cars[0].marker.setLngLat(cars[0].at); dress(); litter=Array.from({length:FAST?8:14},drop); carrying();
     // a stick, a stone and a person right beside the start, so every action can be tried at once
     [['stick',-4,3],['stone',4,4]].forEach(([type,x,y],i)=>{ litter[i].marker.remove(); const at=[me[0]+x/MX,me[1]+y/MY]; litter[i]={at,type,marker:new maplibregl.Marker({element:thing(type)}).setLngLat(at).addTo(map)}; });
     npcs[0].at=[me[0]-6/MX,me[1]+6/MY]; items=Array.from({length:12},spawn); hud();
